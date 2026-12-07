@@ -7,7 +7,6 @@
 
 namespace LTTech\EinvoiceMatbao\Tests\Integration;
 
-use ActionScheduler;
 use LTTech\EinvoiceMatbao\Alert\AdminAlertNotice;
 use LTTech\EinvoiceMatbao\Alert\AlertStore;
 use LTTech\EinvoiceMatbao\Alert\InvoiceAlerts;
@@ -16,10 +15,10 @@ use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
-use LTTech\EinvoiceMatbao\Lark\LarkWebhook;
 use LTTech\EinvoiceMatbao\Settings;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
+use LTTech\EinvoiceMatbao\Tests\Integration\Support\LarkFixture;
 use WC_Order;
 use WP_Error;
 
@@ -28,30 +27,11 @@ use WP_Error;
  */
 final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 
-	/**
-	 * Path route of the fake Lark webhook.
-	 *
-	 * @var string
-	 */
-	private string $lark_route = '';
+	use LarkFixture;
 
 	public function set_up(): void {
 		parent::set_up();
 		InvoiceAlerts::register();
-		$this->lark_route = 'POST ' . (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH );
-	}
-
-	private function configure_lark(): void {
-		$this->with_encryption_key();
-		( new CredentialStore() )->save_lark( new LarkWebhook( self::LARK_WEBHOOK, self::LARK_SECRET ) );
-		$this->http->respond_json(
-			$this->lark_route,
-			200,
-			array(
-				'code' => 0,
-				'msg'  => 'success',
-			)
-		);
 	}
 
 	private function failing_order(): WC_Order {
@@ -61,22 +41,6 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$this->complete_and_run( $order );
 
 		return $order;
-	}
-
-	private function run_alert_actions(): int {
-		$ids = as_get_scheduled_actions(
-			array(
-				'hook'     => InvoiceAlerts::SEND_ACTION,
-				'status'   => \ActionScheduler_Store::STATUS_PENDING,
-				'per_page' => -1,
-			),
-			'ids'
-		);
-		foreach ( $ids as $id ) {
-			ActionScheduler::runner()->process_action( (int) $id, 'einv-test' );
-		}
-
-		return count( $ids );
 	}
 
 	private function notice_html(): string {
@@ -110,9 +74,9 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$this->configure_lark();
 		$order = $this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
-		$sent = $this->http->requests_to( $this->lark_route );
+		$sent = $this->http->requests_to( $this->lark_route() );
 		$this->assertCount( 1, $sent );
 		$text = $sent[0]['body']['content']['text'];
 		$this->assertStringContainsString( '#' . $order->get_id(), $text );
@@ -127,9 +91,9 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$order->set_billing_address_1( '12 Đường Lê Lợi' );
 		$order->set_billing_company( 'Công ty Người Mua' );
 		$order->save();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
-		$payload = (string) wp_json_encode( $this->http->requests_to( $this->lark_route )[0]['body'] ) . $this->notice_html();
+		$payload = (string) wp_json_encode( $this->http->requests_to( $this->lark_route() )[0]['body'] ) . $this->notice_html();
 
 		foreach ( array( 'Nguyễn', 'Văn A', 'buyer@example.invalid', 'Lê Lợi', 'Công ty', 'Sai dữ liệu', 'fake-hook', self::LARK_SECRET, 'fake-token' ) as $forbidden ) {
 			$this->assertStringNotContainsString( $forbidden, $payload, $forbidden );
@@ -145,64 +109,64 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$order->update_status( 'completed' );
 
 		$this->exhaust_retries( $order );
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
-		$this->assertCount( 1, $this->http->requests_to( $this->lark_route ), 'Retries before the last one are silent; the end alerts once.' );
-		$this->assertStringContainsString( 'matbao_transport', $this->http->requests_to( $this->lark_route )[0]['body']['content']['text'] );
+		$this->assertCount( 1, $this->http->requests_to( $this->lark_route() ), 'Retries before the last one are silent; the end alerts once.' );
+		$this->assertStringContainsString( 'matbao_transport', $this->http->requests_to( $this->lark_route() )[0]['body']['content']['text'] );
 	}
 
 	public function test_hooks_firing_again_for_the_same_order_and_error_do_not_alert_again(): void {
 		$this->configure_lark();
 		$order = $this->failing_order();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 		$invoice = $this->invoice_of( $order );
 		$this->assertNotNull( $invoice );
 
 		do_action( 'einvoice_matbao_invoice_needs_attention', $invoice, $invoice->error() );
 		do_action( 'einvoice_matbao_retries_exhausted', $order->get_id(), $invoice->reference );
 
-		$this->assertSame( 0, $this->run_alert_actions() );
-		$this->assertCount( 1, $this->http->requests_to( $this->lark_route ) );
+		$this->assertSame( 0, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
+		$this->assertCount( 1, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertSame( 1, substr_count( $this->notice_html(), 'data-einv-alert=' ) );
 	}
 
 	public function test_dedupe_survives_a_restart_of_the_request_but_a_resend_cycle_alerts_again(): void {
 		$this->configure_lark();
 		$order = $this->failing_order();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
 		// A new PHP request: nothing but the database remains.
 		wp_cache_flush();
 		$invoice = $this->invoice_of( $order );
 		do_action( 'einvoice_matbao_invoice_needs_attention', $invoice, $invoice?->error() );
-		$this->assertSame( 0, $this->run_alert_actions() );
+		$this->assertSame( 0, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
 		// The admin resends and it fails the same way: a new cycle.
 		$this->fake_lookup_not_found();
 		$this->assertTrue( DraftInvoiceWorkflow::restart( $order->get_id(), InvoiceStatus::FAILED ) );
 		$this->run_queued_draft_actions();
-		$this->assertSame( 1, $this->run_alert_actions() );
-		$this->assertCount( 2, $this->http->requests_to( $this->lark_route ) );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
+		$this->assertCount( 2, $this->http->requests_to( $this->lark_route() ) );
 	}
 
 	public function test_different_error_on_the_same_order_alerts_separately(): void {
 		$this->configure_lark();
 		$order = $this->failing_order();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 		$invoice = $this->invoice_of( $order );
 
 		do_action( 'einvoice_matbao_invoice_needs_attention', $invoice, \LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode::UNEXPECTED );
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 	}
 
 	public function test_lark_http_failure_only_leaves_a_notice_and_does_not_touch_the_invoice(): void {
 		$this->configure_lark();
-		$this->http->respond_json( $this->lark_route, 400, array( 'msg' => 'boom' ) );
+		$this->http->respond_json( $this->lark_route(), 400, array( 'msg' => 'boom' ) );
 		$order  = $this->failing_order();
 		$before = $this->invoice_of( $order );
 
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 		$this->run_queued_draft_actions();
 
 		$after = $this->invoice_of( $order );
@@ -216,19 +180,19 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 
 	public function test_lark_network_error_and_missing_configuration_are_harmless(): void {
 		$this->configure_lark();
-		$this->http->respond_with( $this->lark_route, static fn(): WP_Error => new WP_Error( 'http_request_failed', 'cURL error 28 for fake-hook' ) );
+		$this->http->respond_with( $this->lark_route(), static fn(): WP_Error => new WP_Error( 'http_request_failed', 'cURL error 28 for fake-hook' ) );
 		$order = $this->failing_order();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 		$this->assertSame( InvoiceStatus::FAILED, $this->invoice_of( $order )?->status );
 		$this->assertStringNotContainsString( 'fake-hook', $this->notice_html() );
 
 		delete_option( CredentialStore::OPTION );
 		$second = $this->create_order( array( array( $this->create_product( 'B', '200000' ), 1 ) ) );
 		$this->complete_and_run( $second );
-		$before = count( $this->http->requests_to( $this->lark_route ) );
-		$this->run_alert_actions();
+		$before = count( $this->http->requests_to( $this->lark_route() ) );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
-		$this->assertSame( $before, count( $this->http->requests_to( $this->lark_route ) ), 'Without a webhook nothing is sent.' );
+		$this->assertSame( $before, count( $this->http->requests_to( $this->lark_route() ) ), 'Without a webhook nothing is sent.' );
 		$this->assertStringContainsString( '#' . $second->get_id(), $this->notice_html() );
 	}
 
@@ -236,7 +200,7 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$this->configure_lark();
 		$this->failing_order();
 
-		$this->assertCount( 0, $this->http->requests_to( $this->lark_route ), 'Lark is only called from the queued action.' );
+		$this->assertCount( 0, $this->http->requests_to( $this->lark_route() ), 'Lark is only called from the queued action.' );
 	}
 
 	public function test_order_moved_out_of_completed_by_an_admin_raises_no_alert(): void {
@@ -248,7 +212,7 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$order->update_status( 'processing' );
 		$this->run_queued_draft_actions();
 
-		$this->assertSame( 0, $this->run_alert_actions() );
+		$this->assertSame( 0, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$this->assertStringNotContainsString( 'data-einv-alert=', $this->notice_html() );
 	}
 
@@ -313,21 +277,21 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$order->set_currency( 'USD' );
 		$order->save();
 		$this->complete_and_run( $order );
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		AdminAlertNotice::dismiss( $order->get_id() );
 		$this->assertStringNotContainsString( 'data-einv-alert=', $this->notice_html() );
 
 		// The data error stops before any attempt, so the attempt table cannot tell the resends apart.
 		$this->assertTrue( DraftInvoiceWorkflow::restart( $order->get_id(), InvoiceStatus::FAILED ) );
 		$this->run_queued_draft_actions();
-		$this->assertSame( 1, $this->run_alert_actions(), 'Second resend alerts Lark again.' );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ), 'Second resend alerts Lark again.' );
 		$this->assertStringContainsString( 'data-einv-alert=', $this->notice_html(), 'Second resend shows again after Ẩn.' );
 
 		AdminAlertNotice::dismiss( $order->get_id() );
 		$this->assertTrue( DraftInvoiceWorkflow::restart( $order->get_id(), InvoiceStatus::FAILED ) );
 		$this->run_queued_draft_actions();
-		$this->assertSame( 1, $this->run_alert_actions(), 'Third resend alerts Lark again.' );
-		$this->assertCount( 3, $this->http->requests_to( $this->lark_route ) );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ), 'Third resend alerts Lark again.' );
+		$this->assertCount( 3, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertStringContainsString( 'data-einv-alert=', $this->notice_html() );
 	}
 
@@ -425,7 +389,7 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$this->configure_lark();
 		$calls = 0;
 		$this->http->respond_with(
-			$this->lark_route,
+			$this->lark_route(),
 			static function () use ( &$calls ): array {
 				++$calls;
 				return $calls < 3 ? FakeHttp::json_response( 503, array( 'msg' => 'busy' ) ) : FakeHttp::json_response(
@@ -439,32 +403,32 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		);
 		$this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$first = as_next_scheduled_action( InvoiceAlerts::SEND_ACTION );
 		$this->assertIsInt( $first );
 		$this->assertEqualsWithDelta( time() + 60, $first, 5, 'First retry after 1 minute.' );
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$second = as_next_scheduled_action( InvoiceAlerts::SEND_ACTION );
 		$this->assertEqualsWithDelta( time() + 300, (int) $second, 5, 'Second retry after 5 minutes.' );
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
 		$this->assertSame( 3, $calls );
-		$this->assertSame( 0, $this->run_alert_actions(), 'Delivered: nothing left to run.' );
+		$this->assertSame( 0, $this->run_actions( InvoiceAlerts::SEND_ACTION ), 'Delivered: nothing left to run.' );
 		$this->assertStringNotContainsString( 'Không gửi được tin Lark', $this->notice_html() );
 	}
 
 	public function test_lark_server_error_stops_after_three_retries_and_leaves_the_invoice_alone(): void {
 		$this->configure_lark();
-		$this->http->respond_json( $this->lark_route, 502, array( 'msg' => 'bad gateway' ) );
+		$this->http->respond_json( $this->lark_route(), 502, array( 'msg' => 'bad gateway' ) );
 		$order = $this->failing_order();
 
 		$runs = 0;
-		while ( $this->run_alert_actions() > 0 && $runs < 10 ) {
+		while ( $this->run_actions( InvoiceAlerts::SEND_ACTION ) > 0 && $runs < 10 ) {
 			++$runs;
 		}
 
 		$this->assertSame( 4, $runs, 'One try and three retries.' );
-		$this->assertCount( 4, $this->http->requests_to( $this->lark_route ) );
+		$this->assertCount( 4, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertStringContainsString( 'Không gửi được tin Lark', $this->notice_html() );
 		$this->assertSame( InvoiceStatus::FAILED, $this->invoice_of( $order )?->status );
 		$this->assertCount( 1, $this->http->requests_to( self::CREATE_ROUTE ) );
@@ -473,36 +437,36 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 
 	public function test_lark_network_error_and_429_are_retried_but_a_4xx_is_not(): void {
 		$this->configure_lark();
-		$this->http->respond_with( $this->lark_route, static fn(): WP_Error => new WP_Error( 'http_request_failed', 'cURL error 28' ) );
+		$this->http->respond_with( $this->lark_route(), static fn(): WP_Error => new WP_Error( 'http_request_failed', 'cURL error 28' ) );
 		$this->failing_order();
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$this->assertIsInt( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ), 'A network error is retried.' );
-		$this->http->respond_json( $this->lark_route, 429, array( 'msg' => 'slow down' ) );
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->http->respond_json( $this->lark_route(), 429, array( 'msg' => 'slow down' ) );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$this->assertIsInt( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ), '429 is retried.' );
 
-		$this->http->respond_json( $this->lark_route, 400, array( 'msg' => 'bad webhook' ) );
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->http->respond_json( $this->lark_route(), 400, array( 'msg' => 'bad webhook' ) );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 		$this->assertFalse( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ), '4xx is final.' );
 	}
 
 	public function test_lark_client_error_is_not_retried(): void {
 		$this->configure_lark();
-		$this->http->respond_json( $this->lark_route, 400, array( 'msg' => 'bad webhook' ) );
+		$this->http->respond_json( $this->lark_route(), 400, array( 'msg' => 'bad webhook' ) );
 		$this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
 		$this->assertFalse( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ) );
-		$this->assertSame( 0, $this->run_alert_actions() );
-		$this->assertCount( 1, $this->http->requests_to( $this->lark_route ) );
+		$this->assertSame( 0, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
+		$this->assertCount( 1, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertStringContainsString( 'Không gửi được tin Lark', $this->notice_html() );
 	}
 
 	public function test_missing_lark_configuration_is_not_retried(): void {
 		$order = $this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
 		$this->assertFalse( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ) );
 		$keys = AlertStore::keys_of_order( $order->get_id() );
@@ -514,9 +478,9 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		( new Settings() )->save_lark_enabled( false );
 		$order = $this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
-		$this->assertCount( 0, $this->http->requests_to( $this->lark_route ) );
+		$this->assertCount( 0, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertFalse( as_next_scheduled_action( InvoiceAlerts::SEND_ACTION ) );
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 		$this->assertSame( 'disabled', AlertStore::get( $keys[0] )['lark'] ?? '' );
@@ -527,7 +491,7 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		( new Settings() )->save_lark_enabled( false );
 		$order = $this->failing_order();
 
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 		$this->assertSame( 'disabled', AlertStore::get( $keys[0] )['lark'] ?? '' );
@@ -540,11 +504,11 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		remove_all_filters( 'einvoice_matbao_encryption_key' );
 		add_filter( 'einvoice_matbao_encryption_key', static fn() => 'another-key-material-0123456789abcdef' );
 
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 		$this->assertSame( 'not_configured', AlertStore::get( $keys[0] )['lark'] ?? '' );
-		$this->assertCount( 0, $this->http->requests_to( $this->lark_route ) );
+		$this->assertCount( 0, $this->http->requests_to( $this->lark_route() ) );
 	}
 
 	public function test_switching_off_between_queueing_and_running_disables_the_alert(): void {
@@ -553,36 +517,36 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$order = $this->failing_order();
 		( new Settings() )->save_lark_enabled( false );
 
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 		$this->assertSame( 'disabled', AlertStore::get( $keys[0] )['lark'] ?? '' );
-		$this->assertCount( 0, $this->http->requests_to( $this->lark_route ) );
+		$this->assertCount( 0, $this->http->requests_to( $this->lark_route() ) );
 	}
 
 	public function test_a_disabled_alert_is_not_sent_after_switching_on_but_new_alerts_are(): void {
 		$this->configure_lark();
 		( new Settings() )->save_lark_enabled( false );
 		$order = $this->failing_order();
-		$this->run_alert_actions();
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 
 		( new Settings() )->save_lark_enabled( true );
 		InvoiceAlerts::send( $keys[0] );
 
-		$this->assertCount( 0, $this->http->requests_to( $this->lark_route ) );
+		$this->assertCount( 0, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertSame( 'disabled', AlertStore::get( $keys[0] )['lark'] ?? '' );
 
 		$this->failing_order();
-		$this->assertSame( 1, $this->run_alert_actions() );
-		$this->assertCount( 1, $this->http->requests_to( $this->lark_route ) );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
+		$this->assertCount( 1, $this->http->requests_to( $this->lark_route() ) );
 	}
 
 	public function test_enabled_lark_without_a_webhook_is_not_configured_and_still_listed(): void {
 		( new Settings() )->save_lark_enabled( true );
 		$order = $this->failing_order();
 
-		$this->assertSame( 1, $this->run_alert_actions() );
+		$this->assertSame( 1, $this->run_actions( InvoiceAlerts::SEND_ACTION ) );
 
 		$keys = AlertStore::keys_of_order( $order->get_id() );
 		$this->assertSame( 'not_configured', AlertStore::get( $keys[0] )['lark'] ?? '' );

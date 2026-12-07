@@ -43,6 +43,7 @@ final class Plugin {
 		Checkout\BlocksCheckout::register();
 		Buyer\OrderRestPrivacy::register();
 		Alert\InvoiceAlerts::register();
+		Alert\ProgressNotifications::register();
 		Invoice\OrderChangeWatcher::register();
 		Privacy\BuyerPersonalData::register();
 		Customer\OrderInvoiceSection::register();

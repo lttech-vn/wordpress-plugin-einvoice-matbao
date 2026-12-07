@@ -193,6 +193,23 @@ Lark là best-effort. Lỗi mạng, HTTP 5xx, 408 hoặc 429 được retry tố
 
 Notice hiện cho user `manage_options` (tối đa 10 cảnh báo mở, một query), có link tới đơn và tắt được. Sweep phục hồi xóa cảnh báo có hóa đơn đã gửi lại, đã xong hoặc bị xóa, và cảnh báo đã tắt quá 30 ngày.
 
+#### Tin tiến độ (`Alert\ProgressNotifications`)
+
+Tin tiến độ là tin Lark độc lập với `Alert\InvoiceAlerts`, bật/tắt bằng hai công tắc riêng (`Settings::lark_notify_draft()`, `lark_notify_issued()`). Mặc định tắt. Module chỉ nghe hook công khai của workflow và không bao giờ sửa hóa đơn:
+
+- `einvoice_matbao_draft_created` (`DraftInvoiceWorkflow::DRAFT_CREATED_HOOK`): `do_action( hook, InvoiceRecord $invoice )`. `$invoice` được đọc lại sau `mark_created`, status `draft_created`, `matbao_invoice_id` đã khớp. Chỉ fire khi tạo nháp thành công (kể cả nháp được adopt và nháp tạo lại).
+- `einvoice_matbao_matbao_status_changed` (`MatbaoStatusSync::STATUS_CHANGED_HOOK`): `do_action( hook, InvoiceRecord $invoice, ?int $from, int $to )`. Chỉ fire khi trạng thái Mắt Bão đổi; `$from` là `null` khi chưa đọc lần nào. Tin chỉ gửi khi `$to` là milestone (`MatbaoStatus::is_milestone()`: `ISSUED`, `FORM04_APPROVED`).
+- **Payload là `InvoiceRecord` đầy đủ, có dữ liệu người mua** (tên, MST, CCCD, địa chỉ...). Listener phải tự bảo vệ: không log, không gửi ra ngoài payload này, và không giữ lâu hơn cần thiết.
+- Hai hook phát bất kể công tắc; công tắc chỉ được kiểm tra khi xếp action và khi gửi. Listener ném lỗi được bắt, log và báo qua `CaughtFailure`, không ảnh hưởng hóa đơn.
+
+Action `einvoice_matbao_send_progress` (`ProgressNotifications::SEND_ACTION`, group `einvoice-matbao`):
+
+- Args `array( int $order_id, string $event, string $value, int $attempt )`; `$event` là `draft_created` hoặc `matbao_status` (`$value` là mã trạng thái). Trạng thái không lưu DB; args của action là toàn bộ state.
+- Retry: chỉ với `LarkError` retryable, tối đa 3 lần, dùng chung `InvoiceAlerts::LARK_BACKOFF_SECONDS` (1, 5, 15 phút). Lỗi khác không retry. Khi gửi, công tắc được kiểm tra lại; tắt thì bỏ tin.
+- Deactivate hủy action đang chờ (xem mục Deactivate).
+- Rủi ro: nếu Lark đã nhận tin nhưng phản hồi lỗi retryable (timeout, 5xx) thì retry có thể gửi trùng một tin.
+- Không tạo admin notice: lỗi cuối cùng chỉ log (không có webhook hay dữ liệu cá nhân) và báo qua `CaughtFailure`.
+
 ### Đơn vị tính (`DVTinh`)
 
 Mặc định cửa hàng đặt ở tab **Xuất hóa đơn**; fee và shipping luôn dùng giá trị này. Sản phẩm hoặc biến thể có thể override; biến thể không có override riêng thì kế thừa sản phẩm cha (meta `_einvoice_matbao_unit`).
@@ -230,7 +247,7 @@ Giới hạn: đơn vị theo sản phẩm chỉ sửa được ở màn hình s
 
 ### Deactivate và uninstall
 
-Deactivate hủy mọi action đang xếp của plugin (group `einvoice-matbao`: nháp, sweep phục hồi, gửi cảnh báo `einvoice_matbao_send_alert`, đồng bộ `einvoice_matbao_status_sync` và retry sau tạm nghỉ `einvoice_matbao_status_sync_retry`); dữ liệu giữ nguyên và sweep được xếp lại sau khi kích hoạt lại.
+Deactivate hủy mọi action đang xếp của plugin (group `einvoice-matbao`: nháp, sweep phục hồi, gửi cảnh báo `einvoice_matbao_send_alert`, gửi tin tiến độ `einvoice_matbao_send_progress`, đồng bộ `einvoice_matbao_status_sync` và retry sau tạm nghỉ `einvoice_matbao_status_sync_retry`); dữ liệu giữ nguyên và sweep được xếp lại sau khi kích hoạt lại.
 
 `uninstall.php` chỉ chạy khi WordPress xóa plugin. File nạp `Uninstall\Uninstaller` theo đường dẫn, nên chạy được khi không có `vendor/` và khi WooCommerce đã gỡ (khi đó action được hủy trực tiếp trong bảng Action Scheduler). Trên multisite, chạy trên mọi site.
 

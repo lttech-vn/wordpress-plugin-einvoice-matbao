@@ -293,7 +293,8 @@ final class SettingsPage {
 	 * Lark alert card.
 	 */
 	private static function render_lark_panel(): string {
-		$store = new CredentialStore();
+		$store         = new CredentialStore();
+		$lark_settings = new Settings();
 
 		ob_start();
 		?>
@@ -303,10 +304,24 @@ final class SettingsPage {
 					<form hx-post="<?php echo esc_url( rest_url( SettingsController::NAMESPACE . '/settings/lark' ) ); ?>" hx-target="next .einv-result" class="space-y-4">
 						<div>
 							<label class="flex items-center gap-2 text-[14px] text-einv-ink">
-								<input id="einv-lark-enabled" type="checkbox" name="enabled" value="1" <?php checked( ( new Settings() )->lark_enabled( $store->has_lark() ) ); ?> />
+								<input id="einv-lark-enabled" type="checkbox" name="enabled" value="1" <?php checked( $lark_settings->lark_enabled( $store->has_lark() ) ); ?> />
 								<?php esc_html_e( 'Bật cảnh báo Lark', 'einvoice-matbao' ); ?>
 							</label>
 							<p class="<?php echo esc_attr( self::HELP ); ?>"><?php esc_html_e( 'Tắt thì không gửi tin tới Lark nhưng vẫn giữ webhook đã lưu.', 'einvoice-matbao' ); ?></p>
+						</div>
+						<div>
+							<label class="flex items-center gap-2 text-[14px] text-einv-ink">
+								<input id="einv-lark-notify-draft" type="checkbox" name="notify_draft" value="1" <?php checked( $lark_settings->lark_notify_draft() ); ?> />
+								<?php esc_html_e( 'Báo khi tạo nháp', 'einvoice-matbao' ); ?>
+							</label>
+							<p class="<?php echo esc_attr( self::HELP ); ?>"><?php esc_html_e( 'Gửi tin vào cùng group Lark khi hóa đơn nháp được tạo.', 'einvoice-matbao' ); ?></p>
+						</div>
+						<div>
+							<label class="flex items-center gap-2 text-[14px] text-einv-ink">
+								<input id="einv-lark-notify-issued" type="checkbox" name="notify_issued" value="1" <?php checked( $lark_settings->lark_notify_issued() ); ?> />
+								<?php esc_html_e( 'Báo khi hóa đơn được cấp mã/phê duyệt', 'einvoice-matbao' ); ?>
+							</label>
+							<p class="<?php echo esc_attr( self::HELP ); ?>"><?php esc_html_e( 'Gửi tin vào cùng group Lark khi hóa đơn được cấp mã hoặc CQT phê duyệt.', 'einvoice-matbao' ); ?></p>
 						</div>
 						<div>
 							<label class="<?php echo esc_attr( self::LABEL ); ?>" for="einv-lark-webhook"><?php esc_html_e( 'Webhook URL', 'einvoice-matbao' ); ?></label>

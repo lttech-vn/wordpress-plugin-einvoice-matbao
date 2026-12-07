@@ -391,6 +391,89 @@ final class DraftInvoiceWorkflowTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( InvoiceStatus::NOT_CONFIGURED, $this->invoice_of( $order )?->status );
 	}
 
+	/**
+	 * Records every draft_created hook call.
+	 *
+	 * @param array<int, array<int, mixed>> $calls Receives the hook arguments.
+	 */
+	private function record_draft_created( array &$calls ): void {
+		add_action(
+			DraftInvoiceWorkflow::DRAFT_CREATED_HOOK,
+			static function ( ...$args ) use ( &$calls ): void {
+				$calls[] = $args;
+			},
+			10,
+			2
+		);
+	}
+
+	public function test_draft_created_hook_fires_once_with_stored_draft(): void {
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok( 'ZmFrZS1pZC0x' );
+		$calls = array();
+		$this->record_draft_created( $calls );
+		$seen = array();
+		add_action(
+			DraftInvoiceWorkflow::DRAFT_CREATED_HOOK,
+			static function ( $invoice ) use ( &$seen ): void {
+				$seen = array( $invoice->status, $invoice->matbao_invoice_id );
+			}
+		);
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+
+		$this->complete_and_run( $order );
+
+		$this->assertCount( 1, $calls );
+		$this->assertSame( array( InvoiceStatus::DRAFT_CREATED, 'ZmFrZS1pZC0x' ), $seen );
+	}
+
+	public function test_draft_created_hook_fires_for_adopted_draft(): void {
+		$this->configure_matbao();
+		$this->fake_create_invoice_timeout();
+		$calls = array();
+		$this->record_draft_created( $calls );
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+		$order->update_status( 'completed' );
+		$this->run_queued_draft_actions();
+		$this->assertCount( 0, $calls );
+
+		$this->fake_lookup_found( 'ZXhpc3Rpbmc=', '2026-10-14T00:00:00' );
+		$this->run_queued_draft_actions();
+
+		$this->assertCount( 1, $calls );
+		$this->assertSame( 'ZXhpc3Rpbmc=', $this->invoice_of( $order )?->matbao_invoice_id );
+	}
+
+	public function test_draft_created_hook_not_fired_when_create_fails(): void {
+		$this->configure_matbao();
+		$this->http->respond_json( self::CREATE_ROUTE, 400, array( 'message' => 'Dữ liệu không hợp lệ' ) );
+		$calls = array();
+		$this->record_draft_created( $calls );
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+
+		$this->complete_and_run( $order );
+
+		$this->assertCount( 0, $calls );
+	}
+
+	public function test_throwing_draft_created_listener_keeps_the_draft(): void {
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok();
+		add_action(
+			DraftInvoiceWorkflow::DRAFT_CREATED_HOOK,
+			static function (): never {
+				throw new \RuntimeException( 'listener down' );
+			}
+		);
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+
+		$this->complete_and_run( $order );
+
+		$record = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $record?->status );
+		$this->assertSame( '', $record->error_code );
+	}
+
 	public function test_http_error_records_a_failed_attempt_and_is_not_retried(): void {
 		$this->configure_matbao();
 		$this->http->respond_json( self::CREATE_ROUTE, 400, array( 'message' => 'Dữ liệu không hợp lệ' ) );

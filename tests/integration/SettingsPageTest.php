@@ -260,6 +260,10 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'data-einv-tab="notifications"', $html );
 		$this->assertStringContainsString( 'hx-post="' . esc_url( rest_url( 'einvoice-matbao/v1/settings/lark' ) ) . '"', $html );
 		$this->assertStringContainsString( 'Bật cảnh báo Lark', $html );
+		$this->assertStringContainsString( 'name="notify_draft"', $html );
+		$this->assertStringContainsString( 'name="notify_issued"', $html );
+		$this->assertStringContainsString( 'Báo khi tạo nháp', $html );
+		$this->assertStringContainsString( 'Báo khi hóa đơn được cấp mã/phê duyệt', $html );
 		$this->assertSame( 2, substr_count( $html, 'class="einv-result"' ), 'Each card has its own result area.' );
 		$this->assertStringNotContainsString( 'id="einv-mst"', $html );
 		$this->assertStringContainsString( 'hx-post="' . esc_url( rest_url( 'einvoice-matbao/v1/settings/monitoring' ) ) . '"', $html );
@@ -313,6 +317,22 @@ final class SettingsPageTest extends WP_UnitTestCase {
 
 		( new Settings() )->save_lark_enabled( false );
 		$this->assertDoesNotMatchRegularExpression( '/id="einv-lark-enabled"[^>]*checked/', SettingsPage::render_tabs( 'notifications' ) );
+		remove_all_filters( 'einvoice_matbao_encryption_key' );
+	}
+
+	public function test_progress_switches_unchecked_by_default_and_checked_when_saved(): void {
+		add_filter( 'einvoice_matbao_encryption_key', static fn(): string => 'test-only-key-material-0123456789abcdef' );
+		( new CredentialStore() )->save_lark( new LarkWebhook( 'https://open.larksuite.com/open-apis/bot/v2/hook/fake', '' ) );
+		$pattern = '/name="notify_%s"[^>]*checked/';
+
+		$html = SettingsPage::render_tabs( 'notifications' );
+		$this->assertDoesNotMatchRegularExpression( sprintf( $pattern, 'draft' ), $html );
+		$this->assertDoesNotMatchRegularExpression( sprintf( $pattern, 'issued' ), $html );
+
+		( new Settings() )->save_lark_notify( true, true );
+		$html = SettingsPage::render_tabs( 'notifications' );
+		$this->assertMatchesRegularExpression( sprintf( $pattern, 'draft' ), $html );
+		$this->assertMatchesRegularExpression( sprintf( $pattern, 'issued' ), $html );
 		remove_all_filters( 'einvoice_matbao_encryption_key' );
 	}
 

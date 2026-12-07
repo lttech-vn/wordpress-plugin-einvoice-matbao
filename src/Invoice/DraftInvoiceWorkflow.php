@@ -66,6 +66,12 @@ final class DraftInvoiceWorkflow {
 	 */
 	public const NEEDS_ATTENTION_ACTION = 'einvoice_matbao_invoice_needs_attention';
 
+	/**
+	 * Fired once each time a draft is stored (created or adopted), with the InvoiceRecord read back
+	 * in status `draft_created`. Progress notifications hook here.
+	 */
+	public const DRAFT_CREATED_HOOK = 'einvoice_matbao_draft_created';
+
 	/** `component` tag of the issues this workflow reports. */
 	private const MONITORING_COMPONENT = 'draft_workflow';
 
@@ -696,6 +702,8 @@ final class DraftInvoiceWorkflow {
 			InvoiceStatus::SENDING
 		);
 
+		$this->announce_draft_created( $invoice, $invoice_id );
+
 		if ( null !== $tax_mismatch ) {
 			$this->announce_tax_mismatch( $invoice );
 		}
@@ -710,6 +718,25 @@ final class DraftInvoiceWorkflow {
 		} catch ( \Throwable $failure ) {
 			error_log( 'einvoice-matbao: order change check failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'order change check failed', $invoice->order_id );
+		}
+	}
+
+	/**
+	 * Fires the draft-created hook with the stored row. A failing listener must not turn a stored
+	 * draft into an error.
+	 *
+	 * @param InvoiceRecord $invoice    Invoice the draft was stored on.
+	 * @param string        $invoice_id `maSoHDon` just stored.
+	 */
+	private function announce_draft_created( InvoiceRecord $invoice, string $invoice_id ): void {
+		try {
+			$stored = $this->repository->find( $invoice->id );
+			if ( null !== $stored && InvoiceStatus::DRAFT_CREATED === $stored->status && $stored->matbao_invoice_id === $invoice_id ) {
+				do_action( self::DRAFT_CREATED_HOOK, $stored ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- constant with the plugin prefix.
+			}
+		} catch ( \Throwable $failure ) {
+			error_log( 'einvoice-matbao: draft_created listener failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'draft_created listener failed', $invoice->order_id );
 		}
 	}
 

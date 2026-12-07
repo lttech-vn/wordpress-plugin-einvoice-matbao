@@ -69,6 +69,12 @@ final class MatbaoStatusTest extends WP_UnitTestCase {
 		$this->assertSame( array( 0, 4 ), MatbaoStatus::FINAL_VALUES );
 	}
 
+	public function test_milestones_are_issued_and_form04_approved(): void {
+		foreach ( MatbaoStatus::cases() as $status ) {
+			$this->assertSame( in_array( $status->value, array( 4, 9 ), true ), $status->is_milestone(), $status->name );
+		}
+	}
+
 	public function test_invoice_type_labels(): void {
 		$this->assertSame( 'Nháp', MatbaoStatus::invoice_type_label( 1 ) );
 		$this->assertSame( 'Hóa đơn mới', MatbaoStatus::invoice_type_label( 2 ) );

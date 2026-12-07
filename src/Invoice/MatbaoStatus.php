@@ -53,6 +53,13 @@ enum MatbaoStatus: int {
 	}
 
 	/**
+	 * Whether reaching this status finishes the invoice for the customer: issued or form 04 approved.
+	 */
+	public function is_milestone(): bool {
+		return in_array( $this->value, array( 4, 9 ), true );
+	}
+
+	/**
 	 * Error code to alert with, or null for a status that is not abnormal.
 	 */
 	public function alert_code(): ?InvoiceErrorCode {

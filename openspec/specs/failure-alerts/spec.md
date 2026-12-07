@@ -214,8 +214,8 @@ Hướng dẫn của các mã thuế SHALL đúng nguyên văn sau:
 - **THEN** tin Lark, admin notice, meta box, chi tiết hóa đơn và event giám sát hiện cùng một câu hướng dẫn
 
 ### Requirement: Lark alert switch
-Hệ thống SHALL có công tắc "Bật cảnh báo Lark" trong form Lark của tab Thông báo, lưu qua route `POST einvoice-matbao/v1/settings/lark` cùng webhook và secret. Khi công tắc chưa từng được lưu, giá trị hiệu lực SHALL là bật nếu đã có webhook lưu và tắt nếu chưa có; khi đã lưu, giá trị đã lưu SHALL được dùng. Lưu công tắc bật khi chưa có webhook (đã lưu hoặc đang nhập) SHALL bị từ chối với notice tiếng Việt và không ghi gì. Tắt công tắc SHALL giữ nguyên webhook và secret đã lưu.
-Evidence: src/Admin/SettingsController.php:334-391
+Hệ thống SHALL có công tắc "Bật cảnh báo Lark" trong form Lark của tab Thông báo, lưu qua route `POST einvoice-matbao/v1/settings/lark` cùng webhook, secret và hai công tắc tin tiến độ (xem lark-progress-notifications). Công tắc này SHALL chỉ điều khiển tin alert lỗi; tin tiến độ MUST NOT phụ thuộc công tắc này. Khi công tắc chưa từng được lưu, giá trị hiệu lực SHALL là bật nếu đã có webhook lưu và tắt nếu chưa có; khi đã lưu, giá trị đã lưu SHALL được dùng. Lưu khi có bất kỳ công tắc Lark nào bật mà chưa có webhook (đã lưu hoặc đang nhập) SHALL bị từ chối với notice tiếng Việt và không ghi gì. Tắt công tắc SHALL giữ nguyên webhook và secret đã lưu.
+Evidence: src/Admin/SettingsController.php:415-452
 
 #### Scenario: Existing site keeps alerts
 - **WHEN** site đã lưu webhook Lark trước khi có công tắc và chưa lưu công tắc
@@ -232,6 +232,10 @@ Evidence: src/Admin/SettingsController.php:334-391
 #### Scenario: Enable without webhook
 - **WHEN** chưa có webhook lưu và Administrator bật công tắc rồi lưu với ô webhook trống
 - **THEN** notice lỗi tiếng Việt hiện và công tắc không đổi
+
+#### Scenario: Alerts off, progress on
+- **WHEN** đã có webhook lưu, Administrator bỏ tick "Bật cảnh báo Lark", tick "Báo khi tạo nháp" rồi lưu, và sau đó một nháp được tạo trong khi một đơn khác bị lỗi cần xử lý
+- **THEN** tin "Đã tạo hóa đơn nháp" được gửi, còn alert của đơn lỗi ghi trạng thái Lark `disabled` và không gửi tới Lark
 
 ### Requirement: Lark delivery when switched off
 Khi công tắc tắt, tác vụ gửi SHALL không gọi Lark, không thử lại và SHALL ghi trạng thái Lark của alert là `disabled`; admin notice SHALL vẫn liệt kê alert kèm ghi chú "(Đã tắt cảnh báo Lark nên chưa gửi tin.)". Alert đã ghi `disabled` SHALL không được gửi bù khi công tắc bật lại. Nút gửi tin kiểm tra SHALL vẫn dùng được khi công tắc tắt.

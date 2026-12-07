@@ -7,7 +7,6 @@
 
 namespace LTTech\EinvoiceMatbao\Tests\Integration\Monitoring;
 
-use ActionScheduler;
 use LTTech\EinvoiceMatbao\Alert\InvoiceAlerts;
 use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
@@ -19,6 +18,7 @@ use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
+use LTTech\EinvoiceMatbao\Tests\Integration\Support\LarkFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
 use RuntimeException;
@@ -30,6 +30,7 @@ use WC_Order;
  */
 final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 
+	use LarkFixture;
 	use MonitoringFixture;
 
 	private const ADDRESS = '12 Nguyen Trai Street';
@@ -232,7 +233,7 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 
 		Monitor::start_transaction( 'alerts', 'queue.task' );
 		$runs = 0;
-		while ( $runs < 6 && $this->run_alert_actions() > 0 ) {
+		while ( $runs < 6 && $this->run_actions( InvoiceAlerts::SEND_ACTION ) > 0 ) {
 			++$runs;
 		}
 		Monitor::finish_transaction();
@@ -446,26 +447,5 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 				return $query;
 			}
 		);
-	}
-
-	/**
-	 * Runs every pending Lark alert action.
-	 *
-	 * @return int Number of actions run.
-	 */
-	private function run_alert_actions(): int {
-		$ids = as_get_scheduled_actions(
-			array(
-				'hook'     => InvoiceAlerts::SEND_ACTION,
-				'status'   => \ActionScheduler_Store::STATUS_PENDING,
-				'per_page' => -1,
-			),
-			'ids'
-		);
-		foreach ( $ids as $id ) {
-			ActionScheduler::runner()->process_action( (int) $id, 'einv-test' );
-		}
-
-		return count( $ids );
 	}
 }
