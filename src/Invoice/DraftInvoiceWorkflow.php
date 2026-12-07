@@ -507,7 +507,7 @@ final class DraftInvoiceWorkflow {
 
 		$this->repository->remember_template( $invoice->id, $template['form'], $template['series'] );
 		try {
-			$invoice_id = $client->create_invoice( $payload );
+			$invoice_id = $client->create_invoice( $payload->fields );
 		} catch ( MatbaoError $error ) {
 			if ( ! $error->target_sent ) {
 				$this->fail( $invoice, $attempt, $error, 'not_sent', $template );

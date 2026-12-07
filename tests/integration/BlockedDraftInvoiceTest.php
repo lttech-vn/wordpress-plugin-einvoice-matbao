@@ -133,6 +133,9 @@ final class BlockedDraftInvoiceTest extends InvoiceWorkflowTestCase {
 		$this->complete_and_run( $order );
 
 		$this->assert_blocked( $order, InvoiceErrorCode::TOTALS_MISMATCH, 'data', InvoiceStatus::FAILED, 'không khớp' );
+		$reason = (string) $this->invoice_of( $order )?->status_reason;
+		$this->assertStringContainsString( '110000', $reason );
+		$this->assertStringContainsString( '120000', $reason );
 	}
 
 	public function test_fractional_money_blocks_the_draft(): void {
