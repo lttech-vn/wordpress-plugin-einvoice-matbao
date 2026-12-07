@@ -30,7 +30,7 @@ WooCommerce có thể lưu giá **đã gồm thuế** (*Prices entered with tax*
 1. **Tổng dòng** = tiền hàng + tiền thuế của dòng (đã trừ giảm giá). Tổng dòng phải là số nguyên đồng.
 2. **Tiền thuế** = Tổng dòng × thuế suất ÷ (100 + thuế suất), làm tròn đến đồng; nửa đồng làm tròn lên. Thuế suất 0%, KCT, KKKNT tính bằng 0.
 3. **Tiền hàng** = Tổng dòng − tiền thuế.
-4. **Đơn giá** = tiền hàng chưa làm tròn ÷ số lượng, giữ tối đa 6 chữ số thập phân. Đơn giá có thể lẻ nên nhân lại có thể lệch tiền hàng vài phần đồng.
+4. **Đơn giá** = tiền hàng chưa làm tròn ÷ số lượng, giữ tối đa 6 chữ số thập phân. Đơn giá có thể lẻ nên nhân lại có thể lệch tiền hàng dưới 1 đồng.
 
 **Ví dụ:** dòng 3 cái, tổng dòng **55000 đồng**, thuế 8%:
 
@@ -44,8 +44,8 @@ WooCommerce có thể lưu giá **đã gồm thuế** (*Prices entered with tax*
 **Khi nào plugin chặn hoặc cảnh báo:**
 
 - **Chặn *Số tiền không nguyên đồng*:** chỉ khi **tổng dòng** (tiền hàng + thuế) có số lẻ. Tiền hàng hoặc tiền thuế lẻ riêng lẻ mà tổng dòng nguyên đồng thì không bị chặn. Kiểm tra giá và giảm giá của dòng đó trên đơn.
-- **Chặn *Tổng thanh toán không khớp*** (`totals_mismatch`): tổng thanh toán của hóa đơn khác số tiền khách đã trả.
-- **Cảnh báo *Tiền thuế hóa đơn khác đơn*** (`tax_total_mismatch`): tổng thanh toán khớp nhưng tổng tiền thuế trên nháp khác tổng thuế WooCommerce ghi trên đơn, có thể do làm tròn từng dòng. Nháp **vẫn được tạo** và đơn có ghi chú cảnh báo. Trước khi ký, đối chiếu tiền thuế từng dòng của nháp trên Mắt Bão và sửa trên nháp nếu cần.
+- **Chặn *Tổng tiền lệch tổng đơn hàng*** (`totals_mismatch`): tổng thanh toán của hóa đơn khác số tiền khách đã trả.
+- **Cảnh báo *Tiền thuế hóa đơn lệch tiền thuế đơn hàng*** (`tax_total_mismatch`): tổng thanh toán khớp nhưng tổng tiền thuế trên nháp khác tổng thuế WooCommerce ghi trên đơn, có thể do làm tròn từng dòng. Nháp **vẫn được tạo** và đơn có ghi chú cảnh báo. Trước khi ký, đối chiếu tiền thuế từng dòng của nháp trên Mắt Bão và sửa trên nháp nếu cần.
 
 ## Bước 1: cấu hình chung của WooCommerce
 
