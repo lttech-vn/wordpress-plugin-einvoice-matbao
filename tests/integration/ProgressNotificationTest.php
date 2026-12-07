@@ -206,14 +206,14 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 		$this->assertCount( 1, $this->texts() );
 	}
 
-	public function test_concurrent_detection_sends_one_message(): void {
+	public function test_concurrent_detection_on_the_same_stale_read_sends_one_message(): void {
 		$this->notify( false, true );
 		$order   = $this->draft_order();
 		$invoice = $this->invoice( $order );
 		$this->lookup_returns( $invoice, 4 );
 
-		( new MatbaoStatusSync() )->sync_one( $invoice );
-		( new MatbaoStatusSync() )->sync_one( $invoice );
+		$this->assertSame( SyncOutcome::UPDATED, ( new MatbaoStatusSync() )->sync_one( $invoice ) );
+		$this->assertSame( SyncOutcome::UNCHANGED, ( new MatbaoStatusSync() )->sync_one( $invoice ), 'The second writer lost the race.' );
 		$this->run_progress();
 
 		$this->assertCount( 1, $this->texts() );
@@ -303,6 +303,7 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( '', $after->error_code );
 		$this->assertCount( 1, $this->http->requests_to( self::CREATE_ROUTE ) );
 		$this->assertSame( '', trim( $this->notice_html() ) );
+		$this->assertFalse( as_next_scheduled_action( ProgressNotifications::SEND_ACTION ), 'A 400 is not retried.' );
 		$events = array_values( array_filter( $this->sink->events(), static fn( array $event ): bool => 'progress_notifications' === ( $event['tags']['component'] ?? '' ) ) );
 		$this->assertCount( 1, $events );
 		$this->assertStringContainsString( 'Lark progress message failed', $log );
@@ -330,6 +331,25 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 		$invoice = $this->invoice( $order );
 		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice->status );
 		$this->assertSame( '', $invoice->error_code );
+	}
+
+	public function test_queue_returning_zero_keeps_draft(): void {
+		$this->notify( true, false );
+		$this->fake_create_invoice_ok();
+		add_filter(
+			'pre_as_enqueue_async_action',
+			static fn( $pre, string $hook ) => ProgressNotifications::SEND_ACTION === $hook ? 0 : $pre,
+			10,
+			2
+		);
+
+		$order = $this->completed_order();
+
+		$invoice = $this->invoice( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice->status );
+		$this->assertSame( '', $invoice->error_code );
+		$this->assertSame( 0, $this->run_progress() );
+		$this->assertCount( 0, $this->texts() );
 	}
 
 	public function test_503_then_success_retries_after_one_minute(): void {
@@ -362,6 +382,7 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 	}
 
 	public function test_persistent_502_stops_after_three_retries(): void {
+		$this->enable_monitoring();
 		$this->notify( true, false );
 		$this->fake_create_invoice_ok();
 		$this->http->respond_json( $this->lark_route(), 502, array( 'msg' => 'bad gateway' ) );
@@ -372,8 +393,12 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 			++$runs;
 		}
 
+		Monitor::flush();
+		$events = array_values( array_filter( $this->sink->events(), static fn( array $event ): bool => 'progress_notifications' === ( $event['tags']['component'] ?? '' ) ) );
 		$this->assertCount( 4, $this->http->requests_to( $this->lark_route() ) );
 		$this->assertFalse( as_next_scheduled_action( ProgressNotifications::SEND_ACTION ) );
+		$this->assertCount( 1, $events, 'Only the final failure is reported.' );
+		$this->assertSame( '', trim( $this->notice_html() ) );
 	}
 
 	public function test_event_while_switched_off_is_never_sent(): void {

@@ -133,7 +133,6 @@ final class SameHintEverywhereTest extends InvoiceWorkflowTestCase {
 		return $this->create_product( $name, '100000', 'einv-double', 'taxable', $sku );
 	}
 
-
 	/**
 	 * The admin notice rendered for an administrator.
 	 */
