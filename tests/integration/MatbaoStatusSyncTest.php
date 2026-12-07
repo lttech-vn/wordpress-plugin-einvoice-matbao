@@ -385,6 +385,89 @@ final class MatbaoStatusSyncTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( $before + 1, did_action( DraftInvoiceWorkflow::NEEDS_ATTENTION_ACTION ) );
 	}
 
+	/**
+	 * Records every status changed hook call.
+	 *
+	 * @param array<int, array<int, mixed>> $calls Receives the hook arguments.
+	 */
+	private function record_status_changes( array &$calls ): void {
+		add_action(
+			MatbaoStatusSync::STATUS_CHANGED_HOOK,
+			static function ( ...$args ) use ( &$calls ): void {
+				$calls[] = $args;
+			},
+			10,
+			3
+		);
+	}
+
+	public function test_status_changed_hook_payload(): void {
+		$invoice = $this->draft( array( 'matbao_status' => 1 ) );
+		$this->answer( array( $invoice->reference => $this->row_with_status( 3 ) ) );
+		$calls = array();
+		$this->record_status_changes( $calls );
+
+		( new MatbaoStatusSync() )->sync_one( $invoice );
+
+		$this->assertCount( 1, $calls );
+		$this->assertSame( $invoice->id, $calls[0][0]->id );
+		$this->assertSame( 3, $calls[0][0]->matbao_status );
+		$this->assertSame( 1, $calls[0][1] );
+		$this->assertSame( 3, $calls[0][2] );
+	}
+
+	public function test_status_changed_hook_from_null(): void {
+		$invoice = $this->draft();
+		$this->answer( array( $invoice->reference => $this->issued_row() ) );
+		$calls = array();
+		$this->record_status_changes( $calls );
+
+		( new MatbaoStatusSync() )->sync_one( $invoice );
+
+		$this->assertCount( 1, $calls );
+		$this->assertNull( $calls[0][1] );
+		$this->assertSame( 4, $calls[0][2] );
+	}
+
+	public function test_same_status_does_not_fire_hook(): void {
+		$invoice = $this->draft();
+		$this->answer( array( $invoice->reference => $this->row_with_status( 3 ) ) );
+		$calls = array();
+		$this->record_status_changes( $calls );
+
+		( new MatbaoStatusSync() )->sync_one( $invoice );
+		( new MatbaoStatusSync() )->sync_one( $this->reload( $invoice ) );
+
+		$this->assertCount( 1, $calls );
+	}
+
+	public function test_concurrent_detection_fires_once(): void {
+		$invoice = $this->draft();
+		$this->answer( array( $invoice->reference => $this->row_with_status( 3 ) ) );
+		$calls = array();
+		$this->record_status_changes( $calls );
+
+		( new MatbaoStatusSync() )->sync_one( $invoice );
+		$this->assertSame( SyncOutcome::UNCHANGED, ( new MatbaoStatusSync() )->sync_one( $invoice ) );
+
+		$this->assertCount( 1, $calls );
+	}
+
+	public function test_throwing_status_listener_keeps_sync(): void {
+		$invoice = $this->draft();
+		$this->answer( array( $invoice->reference => $this->row_with_status( 3 ) ) );
+		add_action(
+			MatbaoStatusSync::STATUS_CHANGED_HOOK,
+			static function (): never {
+				throw new \RuntimeException( 'listener down' );
+			}
+		);
+
+		$this->assertSame( SyncOutcome::UPDATED, ( new MatbaoStatusSync() )->sync_one( $invoice ) );
+
+		$this->assertSame( 3, $this->reload( $invoice )->matbao_status );
+	}
+
 	public function test_issued_is_not_alerted(): void {
 		$invoice = $this->draft();
 		$this->answer( array( $invoice->reference => $this->issued_row() ) );

@@ -47,6 +47,12 @@ final class MatbaoStatusSync {
 	private const MONITORING_COMPONENT = 'status_sync';
 
 	/**
+	 * Fired once each time a sync records a different Mat Bao status, with the updated
+	 * InvoiceRecord, the previous status (null when never read) and the new one.
+	 */
+	public const STATUS_CHANGED_HOOK = 'einvoice_matbao_matbao_status_changed';
+
+	/**
 	 * Hooks the handler and the schedule.
 	 */
 	public static function register(): void {
@@ -215,6 +221,10 @@ final class MatbaoStatusSync {
 			return SyncOutcome::UNCHANGED;
 		}
 
+		if ( null !== $snapshot->status && $snapshot->status !== $read->matbao_status ) {
+			$this->announce_status_change( $read->id, $read->matbao_status, $snapshot->status );
+		}
+
 		$code = $new_status?->alert_code();
 		if ( null !== $code && $snapshot->status !== $read->matbao_status ) {
 			$this->notify( $read->id, $code );
@@ -240,6 +250,26 @@ final class MatbaoStatusSync {
 		}
 
 		return in_array( $read->reference, $lookup->not_found, true ) ? MatbaoSnapshot::deleted() : null;
+	}
+
+	/**
+	 * Fires the status-changed hook; a failing listener must not stop the sync.
+	 *
+	 * @param int      $invoice_id Invoice row ID.
+	 * @param int|null $from       Status read before, null when never read.
+	 * @param int      $to         Status now stored.
+	 */
+	private function announce_status_change( int $invoice_id, ?int $from, int $to ): void {
+		$updated = $this->repository->find( $invoice_id );
+		if ( null === $updated ) {
+			return;
+		}
+		try {
+			do_action( self::STATUS_CHANGED_HOOK, $updated, $from, $to ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- constant with the plugin prefix.
+		} catch ( \Throwable $listener_error ) {
+			error_log( 'einvoice-matbao: status_changed listener failed (' . get_class( $listener_error ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			CaughtFailure::report( $listener_error, self::MONITORING_COMPONENT, 'status_changed listener failed', $updated->order_id );
+		}
 	}
 
 	/**
