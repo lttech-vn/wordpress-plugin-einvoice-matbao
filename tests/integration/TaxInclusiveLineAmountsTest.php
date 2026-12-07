@@ -113,7 +113,7 @@ final class TaxInclusiveLineAmountsTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( 2483500, $invoice['TgTTTBSo'] );
 	}
 
-	public function test_tax_inclusive_float_noise_is_whole(): void {
+	public function test_tax_inclusive_line_with_fractional_price_rounds_to_whole_dong(): void {
 		update_option( 'woocommerce_prices_include_tax', 'yes' );
 		$this->configure_matbao();
 		$this->fake_create_invoice_ok();
@@ -124,8 +124,9 @@ final class TaxInclusiveLineAmountsTest extends InvoiceWorkflowTestCase {
 		$invoice = $this->sent_invoices()[0];
 		$line    = $invoice['DSHHDVu'][0];
 		$this->assertSame( 7042, $line['TgTien'] );
-		$this->assertSame( DraftPayloadBuilder::line_tax( 7042, 8 ), $line['TThue'] );
-		$this->assertSame( 7042 - $line['TThue'], $line['ThTien'] );
+		// 7042 * 8 / 108 = 521.6 -> 522; 7042 - 522 = 6520.
+		$this->assertSame( 522, $line['TThue'] );
+		$this->assertSame( 6520, $line['ThTien'] );
 		$this->assertSame( (float) $order->get_total(), (float) $invoice['TgTTTBSo'] );
 		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
 	}
@@ -181,9 +182,10 @@ final class TaxInclusiveLineAmountsTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( array( 'A', 'Phí xử lý', 'Giao hàng' ), array_column( $lines, 'THHDVu' ) );
 		// Fees and shipping are taxed on top of their stored amount.
 		$this->assertSame( array( 20000, 30000 ), array( $lines[1]['ThTien'], $lines[2]['ThTien'] ) );
-		foreach ( $lines as $line ) {
-			$this->assertSame( DraftPayloadBuilder::line_tax( $line['TgTien'], $line['TSuat'] ), $line['TThue'] );
-		}
+		// A: 60000 * 8 / 108 = 4444.4 -> 4444, ThTien 55556. Fee (standard 10% rate) 20000 + 10% = 22000 -> 2000. Shipping 30000 + 8% = 32400 -> 2400.
+		$this->assertSame( array( 4444, 2000, 2400 ), array_column( $lines, 'TThue' ) );
+		$this->assertSame( array( 55556, 20000, 30000 ), array_column( $lines, 'ThTien' ) );
+		$this->assertSame( array( 60000, 22000, 32400 ), array_column( $lines, 'TgTien' ) );
 		$this->assertSame( (float) $order->get_total(), (float) $invoice['TgTTTBSo'] );
 		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
 	}
