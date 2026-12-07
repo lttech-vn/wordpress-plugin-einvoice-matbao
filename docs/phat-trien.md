@@ -247,7 +247,7 @@ Giới hạn: đơn vị theo sản phẩm chỉ sửa được ở màn hình s
 
 ### Deactivate và uninstall
 
-Deactivate hủy mọi action đang xếp của plugin (group `einvoice-matbao`: nháp, sweep phục hồi, gửi cảnh báo `einvoice_matbao_send_alert`, đồng bộ `einvoice_matbao_status_sync` và retry sau tạm nghỉ `einvoice_matbao_status_sync_retry`); dữ liệu giữ nguyên và sweep được xếp lại sau khi kích hoạt lại.
+Deactivate hủy mọi action đang xếp của plugin (group `einvoice-matbao`: nháp, sweep phục hồi, gửi cảnh báo `einvoice_matbao_send_alert`, gửi tin tiến độ `einvoice_matbao_send_progress`, đồng bộ `einvoice_matbao_status_sync` và retry sau tạm nghỉ `einvoice_matbao_status_sync_retry`); dữ liệu giữ nguyên và sweep được xếp lại sau khi kích hoạt lại.
 
 `uninstall.php` chỉ chạy khi WordPress xóa plugin. File nạp `Uninstall\Uninstaller` theo đường dẫn, nên chạy được khi không có `vendor/` và khi WooCommerce đã gỡ (khi đó action được hủy trực tiếp trong bảng Action Scheduler). Trên multisite, chạy trên mọi site.
 
