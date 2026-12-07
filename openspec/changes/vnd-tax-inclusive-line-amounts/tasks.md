@@ -28,7 +28,7 @@ Blocked by: 1, 2
 
 Blocked by: 2
 
-- [ ] 4.1 Cập nhật `docs/thiet-lap-thue.md`: bỏ khuyến nghị "giá chưa gồm thuế" vì lỗi lẻ đồng; mô tả quy tắc tách thuế từng dòng (Tổng dòng, `TThue`, `ThTien`, `DGia`) kèm ví dụ 55000×3 ở 8%, khi nào còn chặn `amount_not_whole_vnd`/`totals_mismatch` và cảnh báo `tax_total_mismatch`
+- [x] 4.1 Cập nhật `docs/thiet-lap-thue.md`: bỏ khuyến nghị "giá chưa gồm thuế" vì lỗi lẻ đồng; mô tả quy tắc tách thuế từng dòng (Tổng dòng, `TThue`, `ThTien`, `DGia`) kèm ví dụ 55000×3 ở 8%, khi nào còn chặn `amount_not_whole_vnd`/`totals_mismatch` và cảnh báo `tax_total_mismatch`
 
 ## 5. Kiểm chứng end-to-end
 
