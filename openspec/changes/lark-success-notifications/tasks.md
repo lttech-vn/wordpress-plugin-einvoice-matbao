@@ -10,9 +10,9 @@ Blocked by: none
 
 Blocked by: none
 
-- [ ] 2.1 `Settings`: thêm `lark_notify_draft()`, `lark_notify_issued()`, `save_lark_notify( bool $draft, bool $issued )`, mặc định tắt; viết test trong `tests/integration/SettingsLarkSwitchTest.php`
-- [ ] 2.2 `SettingsController::save_lark()`: nhận `notify_draft`/`notify_issued`; nhánh tắt chỉ áp dụng khi cả ba công tắc đều tắt; mọi công tắc bật đều cần webhook. Viết test REST trong `tests/integration/SettingsCredentialsRestTest.php`, kèm hồi quy cho các test Lark hiện có
-- [ ] 2.3 `SettingsPage::render_lark_panel()`: thêm hai checkbox; cập nhật test `test_notifications_tab_contents` và test trạng thái checkbox trong `tests/integration/SettingsPageTest.php`
+- [x] 2.1 `Settings`: thêm `lark_notify_draft()`, `lark_notify_issued()`, `save_lark_notify( bool $draft, bool $issued )`, mặc định tắt; viết test trong `tests/integration/SettingsLarkSwitchTest.php`
+- [x] 2.2 `SettingsController::save_lark()`: nhận `notify_draft`/`notify_issued`; nhánh tắt chỉ áp dụng khi cả ba công tắc đều tắt; mọi công tắc bật đều cần webhook. Viết test REST trong `tests/integration/SettingsCredentialsRestTest.php`, kèm hồi quy cho các test Lark hiện có
+- [x] 2.3 `SettingsPage::render_lark_panel()`: thêm hai checkbox; cập nhật test `test_notifications_tab_contents` và test trạng thái checkbox trong `tests/integration/SettingsPageTest.php`
 
 ## 3. Gửi tin tiến độ qua Lark
 
