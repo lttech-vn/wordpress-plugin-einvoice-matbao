@@ -11,13 +11,15 @@
 - **Branch**: `feat/lark-success-notifications`
 - **Base branch**: `main`
 - **Final state**: `pr-open`
-- **PR URL**: `<điền sau khi gh pr create>`
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/67`
 
 Deviation khỏi git-side closeout chuẩn: apply chạy khi `main` local là feature branch. User đã duyệt (trong chat) các bước sau:
 - tạo `feat/lark-success-notifications` từ `cb36419`;
 - đặt lại `main` local về `origin/main` (`de5485b`);
 - fast-forward feature branch tới `0a8a7a0` (receipt ghi feature branch);
 - push và mở PR vào `main` (escape hatch, Option 2).
+
+Push bằng tài khoản `naicoi92` qua HTTPS. Tài khoản `ttdua` không có quyền push vào `lttech-vn`, và SSH key mặc định bị từ chối. `gh` hiện đang active `naicoi92`.
 
 ---
 
@@ -30,7 +32,7 @@ Deviation khỏi git-side closeout chuẩn: apply chạy khi `main` local là fe
 
 ## PR comment
 
-- **PR comment status**: `<điền sau subroutine>`
+- **PR comment status**: `posted` (https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/67#issuecomment-7487320082)
 
 ---
 
