@@ -726,6 +726,12 @@ final class DraftInvoiceWorkflow {
 			if ( $order instanceof WC_Order ) {
 				$order->add_order_note( __( 'Tiền thuế trên hóa đơn nháp khác tiền thuế WooCommerce ghi trên đơn; hệ thống vẫn tạo nháp, kế toán kiểm tra trước khi ký.', 'einvoice-matbao' ) );
 			}
+		} catch ( \Throwable $failure ) {
+			error_log( 'einvoice-matbao: tax mismatch note failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'tax mismatch note failed', $invoice->order_id );
+		}
+
+		try {
 			$stored = $this->repository->find( $invoice->id );
 			if ( null !== $stored ) {
 				do_action( 'einvoice_matbao_invoice_needs_attention', $stored, InvoiceErrorCode::TAX_TOTAL_MISMATCH );

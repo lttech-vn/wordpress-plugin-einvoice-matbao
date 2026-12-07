@@ -98,12 +98,10 @@ final class DraftPayloadBuilder {
 			self::fail(
 				InvoiceErrorCode::TOTALS_MISMATCH,
 				sprintf(
-					/* translators: 1: sum of line totals, 2: order total, 3: sum of line taxes, 4: order tax total. */
-					__( 'Tổng các dòng (%1$s, thuế %3$s) không khớp tổng đơn hàng (%2$s, thuế %4$s).', 'einvoice-matbao' ),
+					/* translators: 1: sum of line totals, 2: order total. */
+					__( 'Tổng thanh toán các dòng (%1$s) không khớp tổng đơn hàng (%2$s).', 'einvoice-matbao' ),
 					self::format( (float) $gross ),
-					self::format( (float) $order->get_total() ),
-					self::format( (float) $tax ),
-					self::format( (float) $order->get_total_tax() )
+					self::format( (float) $order->get_total() )
 				)
 			);
 		}

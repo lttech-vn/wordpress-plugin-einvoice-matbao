@@ -180,4 +180,37 @@ final class TaxTotalMismatchWarningTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( array( 'tax_total_mismatch', 'order_amounts_changed' ), $this->attention->codes );
 		$this->assertStringContainsString( 'Tiền thuế trên hóa đơn nháp khác', $this->notes_of( $order ) );
 	}
+
+	public function test_failing_order_note_keeps_the_alert(): void {
+		$this->fake_create_invoice_ok();
+		$order = $this->mismatched_order();
+		$throw = static function (): never {
+			throw new \RuntimeException( 'note failed' );
+		};
+		$order->update_status( 'completed' );
+		add_filter( 'woocommerce_new_order_note_data', $throw );
+
+		$this->run_queued_draft_actions();
+
+		remove_filter( 'woocommerce_new_order_note_data', $throw );
+		$record = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $record?->status );
+		$this->assertSame( 'tax_total_mismatch', $record->error_code );
+		$this->assertSame( array( 'tax_total_mismatch' ), $this->attention->codes );
+	}
+
+	public function test_resend_clears_the_warning_and_starts_a_new_alert_cycle(): void {
+		$this->fake_create_invoice_ok();
+		$order = $this->mismatched_order();
+		$this->complete_and_run( $order );
+		$before = $this->invoice_of( $order );
+		$this->assertSame( 'tax_total_mismatch', $before?->error_code );
+
+		$this->assertTrue( DraftInvoiceWorkflow::restart( $order->get_id(), InvoiceStatus::DRAFT_CREATED ) );
+
+		$after = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::PENDING, $after?->status );
+		$this->assertSame( '', $after->error_code );
+		$this->assertSame( $before->alert_cycle + 1, $after->alert_cycle );
+	}
 }
