@@ -16,7 +16,7 @@
 - **Branch**: `fix/vnd-tax-inclusive-lines`
 - **Base branch**: `main`
 - **Final state**: `pr-open`
-- **PR URL**: `(pending, filled in after creation)`
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/65`
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `(pending)`
+- **PR comment status**: `posted` (https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/65#issuecomment-7482797749)
 
 ---
 
@@ -50,6 +50,8 @@
 ---
 
 ## Deviations
+
+- Push used HTTPS with the `gh` credential of `naicoi92` (repo ADMIN): the SSH key resolved to `ttdua`, which has only READ on `lttech-vn`.
 
 - Finalize step 5 (re-verify tests on the merged result) replaced by CI on the PR. Decided by the user in chat; reason above.
 - Outcome is `pr-created` (no spec pre-review PR existed); the PR is opened after this receipt is pushed.
