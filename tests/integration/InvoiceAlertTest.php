@@ -14,6 +14,7 @@ use LTTech\EinvoiceMatbao\Alert\InvoiceAlerts;
 use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
+use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Lark\LarkWebhook;
 use LTTech\EinvoiceMatbao\Settings;
@@ -249,6 +250,34 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 
 		$this->assertSame( 0, $this->run_alert_actions() );
 		$this->assertStringNotContainsString( 'data-einv-alert=', $this->notice_html() );
+	}
+
+	public function test_draft_with_tax_total_mismatch_shows_an_admin_notice(): void {
+		$this->configure_lark();
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok();
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+		$this->complete_and_run( $order );
+		$invoice = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice?->status );
+
+		( new InvoiceRepository() )->update_status(
+			$invoice->id,
+			InvoiceStatus::DRAFT_CREATED,
+			'Tiền thuế lệch',
+			array(
+				'error_code' => 'tax_total_mismatch',
+				'error_kind' => 'data',
+			)
+		);
+		$record = $this->invoice_of( $order );
+		$this->assertTrue( $record?->needs_admin() );
+
+		do_action( 'einvoice_matbao_invoice_needs_attention', $record, InvoiceErrorCode::TAX_TOTAL_MISMATCH );
+
+		$html = $this->notice_html();
+		$this->assertStringContainsString( InvoiceErrorCode::TAX_TOTAL_MISMATCH->label(), $html );
+		$this->assertStringContainsString( esc_html( InvoiceErrorCode::TAX_TOTAL_MISMATCH->hint() ), $html );
 	}
 
 	public function test_notice_is_only_for_users_who_manage_options_and_can_be_dismissed(): void {

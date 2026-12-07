@@ -135,7 +135,7 @@ final class InvoiceRecord {
 
 		$error = $this->error();
 
-		return true === $error?->is_post_draft_warning() || true === $error?->is_matbao_status_warning();
+		return true === $error?->is_post_draft_warning() || true === $error?->is_matbao_status_warning() || true === $error?->is_draft_data_warning();
 	}
 
 	/**

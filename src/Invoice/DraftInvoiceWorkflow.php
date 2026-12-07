@@ -491,7 +491,7 @@ final class DraftInvoiceWorkflow {
 		if ( $look_up_first ) {
 			$lookup_template = $sent_template ?? $template;
 			try {
-				$settled = $this->settle_by_lookup( $client, $invoice, $attempt, $lookup_template, $order_total, $snapshot, $issued_on );
+				$settled = $this->settle_by_lookup( $client, $invoice, $attempt, $lookup_template, $order_total, $snapshot, $issued_on, $payload->tax_mismatch );
 			} catch ( MatbaoError $error ) {
 				$this->fail( $invoice, $attempt, $error, $error->target_sent ? 'lookup_failed' : 'not_sent', $lookup_template );
 				return;
@@ -507,7 +507,7 @@ final class DraftInvoiceWorkflow {
 
 		$this->repository->remember_template( $invoice->id, $template['form'], $template['series'] );
 		try {
-			$invoice_id = $client->create_invoice( $payload );
+			$invoice_id = $client->create_invoice( $payload->fields );
 		} catch ( MatbaoError $error ) {
 			if ( ! $error->target_sent ) {
 				$this->fail( $invoice, $attempt, $error, 'not_sent', $template );
@@ -516,7 +516,7 @@ final class DraftInvoiceWorkflow {
 			if ( $error->is_duplicate_reference() ) {
 				// Already created under this MTChieu: look it up, never change the reference.
 				try {
-					$settled = $this->settle_by_lookup( $client, $invoice, $attempt, $template, $order_total, $snapshot, $issued_on );
+					$settled = $this->settle_by_lookup( $client, $invoice, $attempt, $template, $order_total, $snapshot, $issued_on, $payload->tax_mismatch );
 				} catch ( MatbaoError ) {
 					$settled = false;
 				}
@@ -529,7 +529,7 @@ final class DraftInvoiceWorkflow {
 		}
 
 		$this->repository->finish_attempt( $attempt, 'success' );
-		$this->mark_created( $invoice, $invoice_id, $issued_on->format( 'Y-m-d' ), $template );
+		$this->mark_created( $invoice, $invoice_id, $issued_on->format( 'Y-m-d' ), $template, $payload->tax_mismatch );
 	}
 
 	/**
@@ -567,10 +567,11 @@ final class DraftInvoiceWorkflow {
 	 * @param int                                 $order_total Order total, VND.
 	 * @param BuyerSnapshot                       $snapshot    Buyer the draft must carry.
 	 * @param \DateTimeImmutable                  $issued_on   `NLap` of this run, used when Mat Bao reports none.
+	 * @param TaxTotalMismatch|null               $tax_mismatch Tax difference of the payload this run built, if any.
 	 * @return bool Whether the run is settled; false when Mat Bao has no invoice with the reference.
 	 * @throws MatbaoError When the lookup fails or its answer is unusable.
 	 */
-	private function settle_by_lookup( MatbaoClient $client, InvoiceRecord $invoice, int $attempt, array $template, int $order_total, BuyerSnapshot $snapshot, \DateTimeImmutable $issued_on ): bool {
+	private function settle_by_lookup( MatbaoClient $client, InvoiceRecord $invoice, int $attempt, array $template, int $order_total, BuyerSnapshot $snapshot, \DateTimeImmutable $issued_on, ?TaxTotalMismatch $tax_mismatch = null ): bool {
 		$found = $client->find_invoices_by_reference( $invoice->reference, $template['form'], $template['series'] );
 		if ( array() === $found ) {
 			return false;
@@ -589,7 +590,7 @@ final class DraftInvoiceWorkflow {
 		}
 
 		$this->repository->finish_attempt( $attempt, 'success', null, null, null, __( 'Hóa đơn nháp đã có trên Mắt Bão; đã nhận lại theo mã tham chiếu.', 'einvoice-matbao' ) );
-		$this->mark_created( $invoice, $draft->invoice_id, $draft->issued_on ?? $issued_on->format( 'Y-m-d' ), $template );
+		$this->mark_created( $invoice, $draft->invoice_id, $draft->issued_on ?? $issued_on->format( 'Y-m-d' ), $template, $tax_mismatch );
 
 		return true;
 	}
@@ -672,20 +673,32 @@ final class DraftInvoiceWorkflow {
 	 * @param string                              $invoice_id `maSoHDon`.
 	 * @param string                              $issued_on  `NLap` date (Y-m-d).
 	 * @param array{form: string, series: string} $template  Template of the draft.
+	 * @param TaxTotalMismatch|null               $tax_mismatch Tax difference to warn about; the draft is stored either way.
 	 */
-	private function mark_created( InvoiceRecord $invoice, string $invoice_id, string $issued_on, array $template ): void {
+	private function mark_created( InvoiceRecord $invoice, string $invoice_id, string $issued_on, array $template, ?TaxTotalMismatch $tax_mismatch = null ): void {
+		$warning = null === $tax_mismatch ? array() : array(
+			'error_code' => InvoiceErrorCode::TAX_TOTAL_MISMATCH->value,
+			'error_kind' => InvoiceErrorCode::TAX_TOTAL_MISMATCH->kind()->value,
+		);
 		$this->repository->update_status(
 			$invoice->id,
 			InvoiceStatus::DRAFT_CREATED,
-			'',
-			array(
-				'matbao_invoice_id' => $invoice_id,
-				'issued_on'         => $issued_on,
-				'template_form'     => $template['form'],
-				'template_series'   => $template['series'],
+			null === $tax_mismatch ? '' : $tax_mismatch->reason(),
+			array_merge(
+				$warning,
+				array(
+					'matbao_invoice_id' => $invoice_id,
+					'issued_on'         => $issued_on,
+					'template_form'     => $template['form'],
+					'template_series'   => $template['series'],
+				)
 			),
 			InvoiceStatus::SENDING
 		);
+
+		if ( null !== $tax_mismatch ) {
+			$this->announce_tax_mismatch( $invoice );
+		}
 
 		// Changes made while the create call was in flight, or since an adopted draft was built, are
 		// warned about now. A failure here must not turn a stored draft into an error.
@@ -697,6 +710,35 @@ final class DraftInvoiceWorkflow {
 		} catch ( \Throwable $failure ) {
 			error_log( 'einvoice-matbao: order change check failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'order change check failed', $invoice->order_id );
+		}
+	}
+
+	/**
+	 * Adds the order note and fires the needs-attention hook for a stored draft whose tax differs
+	 * from the order's. Runs before the order change check so a later change replaces the code.
+	 * A failure here must not turn a stored draft into an error.
+	 *
+	 * @param InvoiceRecord $invoice Invoice the draft was stored on.
+	 */
+	private function announce_tax_mismatch( InvoiceRecord $invoice ): void {
+		try {
+			$order = wc_get_order( $invoice->order_id );
+			if ( $order instanceof WC_Order ) {
+				$order->add_order_note( __( 'Tiền thuế trên hóa đơn nháp khác tiền thuế WooCommerce ghi trên đơn; hệ thống vẫn tạo nháp, kế toán kiểm tra trước khi ký.', 'einvoice-matbao' ) );
+			}
+		} catch ( \Throwable $failure ) {
+			error_log( 'einvoice-matbao: tax mismatch note failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'tax mismatch note failed', $invoice->order_id );
+		}
+
+		try {
+			$stored = $this->repository->find( $invoice->id );
+			if ( null !== $stored ) {
+				do_action( 'einvoice_matbao_invoice_needs_attention', $stored, InvoiceErrorCode::TAX_TOTAL_MISMATCH );
+			}
+		} catch ( \Throwable $failure ) {
+			error_log( 'einvoice-matbao: tax mismatch warning failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'tax mismatch warning failed', $invoice->order_id );
 		}
 	}
 

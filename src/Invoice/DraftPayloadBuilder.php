@@ -17,7 +17,10 @@ use WC_Order_Item_Shipping;
 
 /**
  * Builds a draft VAT invoice (`LoaiHDon=0`) from the amounts and taxes WooCommerce stored on each
- * order line; nothing is recalculated from the current tax settings.
+ * order line, never from the current tax settings. Each line's gross is its stored `line_total` plus
+ * its raw stored taxes and must be whole VND; `TThue` is split from that gross with the line's
+ * `TSuat` percent, rounded half up once per line, and `ThTien` is the rest. This holds whether the
+ * shop entered prices with tax or without. The invoice totals only add the lines.
  *
  * `TSuat` comes only from the rate stored on the line and the Mat Bao tax mapping table the admin
  * maintains (`TaxRateMap`). A line without a stored rate, or whose rate the table does not accept, is refused.
@@ -25,8 +28,9 @@ use WC_Order_Item_Shipping;
  * Each line is sent at its price after discounts, without discount lines
  * (`ThTienChuaCK = ThTien`, `TLCKhau = 0`, `STCKhau = 0`). Fees and shipping are separate lines.
  * The builder refuses (InvoiceDataError) instead of producing a payload that does not match the
- * order: non-VND currency, a tax rate Mat Bao does not accept, or line sums that differ from the
- * order totals.
+ * order: non-VND currency, a tax rate Mat Bao does not accept, a line gross that is not whole VND,
+ * or a payable total that differs from the order total. A tax total that differs from the order's
+ * is returned as `DraftPayload::$tax_mismatch` for the caller to report.
  */
 final class DraftPayloadBuilder {
 
@@ -42,6 +46,9 @@ final class DraftPayloadBuilder {
 	/** Amounts within this difference are equal (float storage noise). */
 	private const AMOUNT_TOLERANCE = 0.000001;
 
+	/** Tolerance of the reconstructed line gross: `line_total` + raw taxes, each stored to 6 decimals. */
+	private const LINE_GROSS_TOLERANCE = 0.0001;
+
 	/** `MHHDVu` and `THHDVu` maximum lengths. */
 	private const MAX_ITEM_CODE_LENGTH = 50;
 	private const MAX_ITEM_NAME_LENGTH = 500;
@@ -54,10 +61,9 @@ final class DraftPayloadBuilder {
 	 * @param array<string, string>               $buyer      `NMua_*` fields from the buyer snapshot.
 	 * @param array{form: string, series: string} $template   `KHMSHDon` and `KHHDon`.
 	 * @param \DateTimeImmutable                  $issued_on  `NLap`: the day the draft is sent.
-	 * @return array<string, mixed>
 	 * @throws InvoiceDataError When the order cannot be invoiced as stored.
 	 */
-	public function build( WC_Order $order, string $reference, array $buyer, array $template, \DateTimeImmutable $issued_on ): array {
+	public function build( WC_Order $order, string $reference, array $buyer, array $template, \DateTimeImmutable $issued_on ): DraftPayload {
 		if ( 'VND' !== $order->get_currency() ) {
 			/* translators: %s: order currency code. */
 			self::fail( InvoiceErrorCode::CURRENCY_NOT_VND, sprintf( __( 'Đơn hàng dùng tiền tệ %s; chỉ hỗ trợ VND.', 'einvoice-matbao' ), $order->get_currency() ) );
@@ -87,21 +93,20 @@ final class DraftPayloadBuilder {
 		$tax   = (int) array_sum( array_column( $lines, 'TThue' ) );
 		$gross = (int) array_sum( array_column( $lines, 'TgTien' ) );
 
-		if ( ! self::same( (float) $tax, (float) $order->get_total_tax() ) || ! self::same( (float) $gross, (float) $order->get_total() ) ) {
+		// Only what the customer paid must match; a different tax split is reported, not refused.
+		if ( ! self::same( (float) $gross, (float) $order->get_total() ) ) {
 			self::fail(
 				InvoiceErrorCode::TOTALS_MISMATCH,
 				sprintf(
-					/* translators: 1: sum of line totals, 2: order total, 3: sum of line taxes, 4: order tax total. */
-					__( 'Tổng các dòng (%1$s, thuế %3$s) không khớp tổng đơn hàng (%2$s, thuế %4$s).', 'einvoice-matbao' ),
+					/* translators: 1: sum of line totals, 2: order total. */
+					__( 'Tổng thanh toán các dòng (%1$s) không khớp tổng đơn hàng (%2$s).', 'einvoice-matbao' ),
 					self::format( (float) $gross ),
-					self::format( (float) $order->get_total() ),
-					self::format( (float) $tax ),
-					self::format( (float) $order->get_total_tax() )
+					self::format( (float) $order->get_total() )
 				)
 			);
 		}
 
-		return $buyer + array(
+		$fields = $buyer + array(
 			'KHMSHDon'         => $template['form'],
 			'KHHDon'           => $template['series'],
 			'NLap'             => $issued_on->format( 'Y-m-d' ) . 'T00:00:00',
@@ -121,6 +126,25 @@ final class DraftPayloadBuilder {
 			'TgTTTBSo'         => $gross,
 			'TgTTTBChu'        => AmountInWords::vnd( $gross ),
 		);
+
+		$order_tax = (int) round( (float) $order->get_total_tax() );
+
+		return new DraftPayload( $fields, $tax === $order_tax ? null : new TaxTotalMismatch( $tax, $order_tax ) );
+	}
+
+	/**
+	 * VAT included in a gross amount: `round_half_up(gross × percent / (100 + percent))`, in integer
+	 * math with the percent scaled ×1000 so rates like 3.5% stay exact.
+	 *
+	 * @param int       $gross   Line gross, whole VND.
+	 * @param int|float $percent Rate percent (`TSuat` of a taxed group).
+	 */
+	public static function line_tax( int $gross, int|float $percent ): int {
+		$scaled  = (int) round( $percent * 1000 );
+		$divisor = 100000 + $scaled;
+
+		// round_half_up(gross × p / d) = floor((2 × gross × p + d) / (2 × d)) for a non-negative gross.
+		return intdiv( 2 * $gross * $scaled + $divisor, 2 * $divisor );
 	}
 
 	/**
@@ -155,20 +179,23 @@ final class DraftPayloadBuilder {
 			self::fail( InvoiceErrorCode::LINE_TYPE_UNSUPPORTED, __( 'Đơn hàng có loại dòng không hỗ trợ.', 'einvoice-matbao' ), $failure );
 		}
 
-		$net = self::whole_vnd( $net, $failure );
-		if ( $net < 0 || $quantity <= 0 ) {
+		$net        = (float) $net;
+		$line_taxes = is_array( $taxes['total'] ?? null ) ? array_filter( $taxes['total'], static fn( $amount ): bool => '' !== $amount && null !== $amount ) : array();
+		$raw_tax    = array_sum( array_map( 'floatval', $line_taxes ) );
+		// What the customer pays for the line; whole VND whether the price was entered with tax or not.
+		$gross = self::whole_vnd( $net + $raw_tax, $failure, self::LINE_GROSS_TOLERANCE );
+		if ( $gross < 0 || $quantity <= 0 ) {
 			/* translators: %s: order line name. */
 			self::fail( InvoiceErrorCode::LINE_AMOUNT_INVALID, sprintf( __( 'Dòng "%s" có số tiền âm hoặc số lượng không hợp lệ.', 'einvoice-matbao' ), $name ), $failure );
 		}
 
-		$line_taxes = is_array( $taxes['total'] ?? null ) ? array_filter( $taxes['total'], static fn( $amount ): bool => '' !== $amount && null !== $amount ) : array();
-		$tax        = self::whole_vnd( array_sum( array_map( 'floatval', $line_taxes ) ), $failure );
-
-		if ( 0 === $net && 0 === $tax && ! $item instanceof WC_Order_Item_Product ) {
+		if ( 0 === $gross && ! $item instanceof WC_Order_Item_Product ) {
 			return null;
 		}
 
-		$rate = $this->tax_rate( $failure, $line_taxes, $tax, $rates, $map, $rate_names );
+		// The stored tax only checks that a zero-tax group carries none; TThue comes from the gross.
+		$rate = $this->tax_rate( $failure, $line_taxes, (int) round( $raw_tax ), $rates, $map, $rate_names );
+		$tax  = in_array( $rate, array( 0, -1, -2 ), true ) ? 0 : self::line_tax( $gross, $rate );
 
 		$line = array(
 			'TChat'  => self::LINE_KIND_GOODS,
@@ -183,14 +210,14 @@ final class DraftPayloadBuilder {
 			'THHDVu'       => mb_substr( $name, 0, self::MAX_ITEM_NAME_LENGTH ),
 			'DVTinh'       => $unit,
 			'SLuong'       => self::number( $quantity ),
-			'DGia'         => self::number( round( $net / $quantity, 6 ) ),
-			'ThTienChuaCK' => $net,
+			'DGia'         => self::number( $net / $quantity ),
+			'ThTienChuaCK' => $gross - $tax,
 			'TLCKhau'      => 0,
 			'STCKhau'      => 0,
-			'ThTien'       => $net,
+			'ThTien'       => $gross - $tax,
 			'TSuat'        => $rate,
 			'TThue'        => $tax,
-			'TgTien'       => $net + $tax,
+			'TgTien'       => $gross,
 		);
 	}
 
@@ -326,13 +353,14 @@ final class DraftPayloadBuilder {
 	 * An amount as whole VND, whatever the shop's `price_num_decimals`.
 	 *
 	 * @param string|int|float $amount Amount as stored by WooCommerce.
-	 * @param LineFailure      $line   Offending line; its name goes in the error message.
+	 * @param LineFailure      $line      Offending line; its name goes in the error message.
+	 * @param float            $tolerance Largest difference from a whole amount that is storage noise.
 	 * @throws InvoiceDataError When the amount has a fractional part.
 	 */
-	private static function whole_vnd( string|int|float $amount, LineFailure $line ): int {
+	private static function whole_vnd( string|int|float $amount, LineFailure $line, float $tolerance = self::AMOUNT_TOLERANCE ): int {
 		$value   = (float) $amount;
 		$rounded = round( $value );
-		if ( abs( $value - $rounded ) >= self::AMOUNT_TOLERANCE ) {
+		if ( abs( $value - $rounded ) >= $tolerance ) {
 			/* translators: 1: order line name, 2: amount. */
 			self::fail( InvoiceErrorCode::AMOUNT_NOT_WHOLE_VND, sprintf( __( 'Dòng "%1$s" có số tiền %2$s không phải số nguyên đồng (VND).', 'einvoice-matbao' ), $line->name, wc_format_localized_decimal( (string) $value ) ), $line );
 		}
