@@ -10,11 +10,11 @@ Blocked by: none
 
 Blocked by: none
 
-- [ ] 2.1 Viết test payload cho các scenario của *Invoice lines from stored order amounts*: dòng gồm thuế 8% (60000×1, 55000×3, 89900×4), dòng chưa thuế 50000×3, đơn 5% ba dòng (1290000, 318500, 875000), Coupon, Line fields
-- [ ] 2.2 Sửa `DraftPayloadBuilder::line()`: Tổng dòng = `line_total` + Σ thuế thô (nguyên đồng, kiểm âm), `TThue` tính bằng số nguyên half-up từ Tổng dòng và phần trăm của nhóm, `ThTien` = Tổng − `TThue`, `DGia` = `line_total`/`SLuong` (design D1–D3); nhóm 0%/KCT/KKKNT vẫn kiểm thuế lưu làm tròn bằng 0
-- [ ] 2.3 Viết test cho *Payload must match the order* và *VAT rate mapping* đã sửa: Tổng dòng lẻ (33333 + 3333.3) chặn `amount_not_whole_vnd`; tiền hàng lẻ của dòng gồm thuế không chặn; lệch tổng thanh toán chặn `totals_mismatch` nêu hai con số; lệch tổng thuế không chặn; *Stored taxes kept after tax calculation is turned off*
-- [ ] 2.4 `build()` trả value object `DraftPayload` (`fields`, `?TaxTotalMismatch`), chỉ chặn khi `TgTTTBSo ≠ order_total`; cập nhật caller trong `DraftInvoiceWorkflow::send_claimed` và test hiện có (`DraftPayloadLineFailureTest`, `BlockedDraftInvoiceTest`) dùng `fields` mà chưa đổi hành vi workflow
-- [ ] 2.5 Chạy lại toàn bộ test payload/thuế hiện có (`DraftInvoiceWorkflowTest`, `DraftPayloadLineFailureTest`, `BlockedDraftInvoiceTest`, `DraftInvoiceUnitOfMeasureTest`) xanh, không đổi kết quả với đơn giá chưa thuế
+- [x] 2.1 Viết test payload cho các scenario của *Invoice lines from stored order amounts*: dòng gồm thuế 8% (60000×1, 55000×3, 89900×4), dòng chưa thuế 50000×3, đơn 5% ba dòng (1290000, 318500, 875000), Coupon, Line fields
+- [x] 2.2 Sửa `DraftPayloadBuilder::line()`: Tổng dòng = `line_total` + Σ thuế thô (nguyên đồng, kiểm âm), `TThue` tính bằng số nguyên half-up từ Tổng dòng và phần trăm của nhóm, `ThTien` = Tổng − `TThue`, `DGia` = `line_total`/`SLuong` (design D1–D3); nhóm 0%/KCT/KKKNT vẫn kiểm thuế lưu làm tròn bằng 0
+- [x] 2.3 Viết test cho *Payload must match the order* và *VAT rate mapping* đã sửa: Tổng dòng lẻ (33333 + 3333.3) chặn `amount_not_whole_vnd`; tiền hàng lẻ của dòng gồm thuế không chặn; lệch tổng thanh toán chặn `totals_mismatch` nêu hai con số; lệch tổng thuế không chặn; *Stored taxes kept after tax calculation is turned off*
+- [x] 2.4 `build()` trả value object `DraftPayload` (`fields`, `?TaxTotalMismatch`), chỉ chặn khi `TgTTTBSo ≠ order_total`; cập nhật caller trong `DraftInvoiceWorkflow::send_claimed` và test hiện có (`DraftPayloadLineFailureTest`, `BlockedDraftInvoiceTest`) dùng `fields` mà chưa đổi hành vi workflow
+- [x] 2.5 Chạy lại toàn bộ test payload/thuế hiện có (`DraftInvoiceWorkflowTest`, `DraftPayloadLineFailureTest`, `BlockedDraftInvoiceTest`, `DraftInvoiceUnitOfMeasureTest`) xanh, không đổi kết quả với đơn giá chưa thuế
 
 ## 3. Ghi cảnh báo lệch thuế khi tạo hoặc nhận nháp
 
