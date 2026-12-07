@@ -36,6 +36,7 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 			'tax_rate_unsupported'       => array( 'tax_rate_unsupported', 'data', 'failed', false ),
 			'untaxed_line_with_tax'      => array( 'untaxed_line_with_tax', 'data', 'failed', false ),
 			'totals_mismatch'            => array( 'totals_mismatch', 'data', 'failed', false ),
+			'tax_total_mismatch'         => array( 'tax_total_mismatch', 'data', 'failed', false ),
 			'reference_too_long'         => array( 'reference_too_long', 'data', 'failed', false ),
 			'buyer_invalid'              => array( 'buyer_invalid', 'data', 'failed', false ),
 			'buyer_snapshot_invalid'     => array( 'buyer_snapshot_invalid', 'data', 'failed', false ),
@@ -100,7 +101,7 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 		sort( $listed );
 		sort( $cases );
 		$this->assertSame( $listed, $cases );
-		$this->assertCount( 39, $cases );
+		$this->assertCount( 40, $cases );
 	}
 
 	/**
@@ -163,6 +164,20 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 		}
 		$this->assertFalse( InvoiceErrorCode::ORDER_AMOUNTS_CHANGED->is_matbao_status_warning() );
 		$this->assertFalse( InvoiceErrorCode::MATBAO_API->is_matbao_status_warning() );
+	}
+
+	public function test_tax_total_mismatch_hint_verbatim(): void {
+		$this->assertSame( 'Tiền thuế trên hóa đơn nháp khác tiền thuế WooCommerce ghi trên đơn; tổng thanh toán đã khớp đơn. Đối chiếu tiền thuế từng dòng của nháp trên Mắt Bão và sửa trên nháp nếu cần trước khi ký.', InvoiceErrorCode::TAX_TOTAL_MISMATCH->hint() );
+		$this->assertSame( 'Tiền thuế hóa đơn lệch tiền thuế đơn hàng', InvoiceErrorCode::TAX_TOTAL_MISMATCH->label() );
+	}
+
+	public function test_tax_total_mismatch_is_a_draft_data_warning(): void {
+		foreach ( InvoiceErrorCode::cases() as $code ) {
+			$this->assertSame( InvoiceErrorCode::TAX_TOTAL_MISMATCH === $code, $code->is_draft_data_warning(), $code->value );
+		}
+		$this->assertTrue( InvoiceErrorCode::TAX_TOTAL_MISMATCH->needs_attention() );
+		$this->assertFalse( InvoiceErrorCode::TOTALS_MISMATCH->is_draft_data_warning() );
+		$this->assertFalse( InvoiceErrorCode::ORDER_AMOUNTS_CHANGED->is_draft_data_warning() );
 	}
 
 	public function test_data_error_hint(): void {

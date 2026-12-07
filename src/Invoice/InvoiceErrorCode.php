@@ -28,6 +28,10 @@ enum InvoiceErrorCode: string {
 	case TAX_RATE_UNSUPPORTED    = 'tax_rate_unsupported';
 	case UNTAXED_LINE_WITH_TAX   = 'untaxed_line_with_tax';
 	case TOTALS_MISMATCH         = 'totals_mismatch';
+
+	/** The draft's tax total differs from the tax WooCommerce recorded on the order; payment total matches. Warning only. */
+	case TAX_TOTAL_MISMATCH = 'tax_total_mismatch';
+
 	case REFERENCE_TOO_LONG      = 'reference_too_long';
 
 	/** The buyer of a completed order no longer passes BuyerRules (billing edited after checkout). */
@@ -177,6 +181,7 @@ enum InvoiceErrorCode: string {
 			self::TAX_RATE_UNSUPPORTED,
 			self::UNTAXED_LINE_WITH_TAX,
 			self::TOTALS_MISMATCH,
+			self::TAX_TOTAL_MISMATCH,
 			self::REFERENCE_TOO_LONG,
 			self::BUYER_INVALID,
 			self::BUYER_SNAPSHOT_INVALID,
@@ -216,6 +221,14 @@ enum InvoiceErrorCode: string {
 	}
 
 	/**
+	 * Whether the code warns about the data of a draft that was created: the row keeps its
+	 * `draft_created` status and the draft is left as sent.
+	 */
+	public function is_draft_data_warning(): bool {
+		return self::TAX_TOTAL_MISMATCH === $this;
+	}
+
+	/**
 	 * Whether the code reports an abnormal Mat Bao status found by the status sync (see MatbaoStatus::alert_code()).
 	 * Only the sync sets and clears these codes.
 	 */
@@ -250,6 +263,7 @@ enum InvoiceErrorCode: string {
 			self::TAX_RATE_UNSUPPORTED  => __( 'Thuế suất không hỗ trợ', 'einvoice-matbao' ),
 			self::UNTAXED_LINE_WITH_TAX => __( 'Dòng không chịu thuế có tiền thuế', 'einvoice-matbao' ),
 			self::TOTALS_MISMATCH       => __( 'Tổng tiền lệch tổng đơn hàng', 'einvoice-matbao' ),
+			self::TAX_TOTAL_MISMATCH    => __( 'Tiền thuế hóa đơn lệch tiền thuế đơn hàng', 'einvoice-matbao' ),
 			self::REFERENCE_TOO_LONG    => __( 'Mã tham chiếu quá dài', 'einvoice-matbao' ),
 			self::BUYER_INVALID         => __( 'Thông tin người mua không hợp lệ', 'einvoice-matbao' ),
 			self::BUYER_SNAPSHOT_INVALID => __( 'Thiếu thông tin người mua đã chụp', 'einvoice-matbao' ),
@@ -297,6 +311,7 @@ enum InvoiceErrorCode: string {
 			self::TAX_RATE_UNSUPPORTED => __( 'Mở tab "Xuất hóa đơn", bảng "Ánh xạ thuế Mắt Bão": kiểm tra thuế suất của dòng nằm đúng nhóm, bấm "Tính lại" trong đơn rồi bấm "Gửi lại".', 'einvoice-matbao' ),
 			self::UNTAXED_LINE_WITH_TAX => __( 'Mở tab "Xuất hóa đơn", bảng "Ánh xạ thuế Mắt Bão": kiểm tra thuế suất của dòng nằm đúng nhóm, bấm "Tính lại" trong đơn rồi bấm "Gửi lại".', 'einvoice-matbao' ),
 			self::TOTALS_MISMATCH => __( 'Tính lại tổng đơn (nút "Tính lại") để tổng các dòng khớp tổng đơn rồi bấm "Gửi lại".', 'einvoice-matbao' ),
+			self::TAX_TOTAL_MISMATCH => __( 'Tiền thuế trên hóa đơn nháp khác tiền thuế WooCommerce ghi trên đơn; tổng thanh toán đã khớp đơn. Đối chiếu tiền thuế từng dòng của nháp trên Mắt Bão và sửa trên nháp nếu cần trước khi ký.', 'einvoice-matbao' ),
 			self::REFERENCE_TOO_LONG => __( 'Mã tham chiếu của đơn này đã cố định nên không thể gửi lại. Xuất tay trên Mắt Bão. Rút ngắn tiền tố ở tab "Xuất hóa đơn" để các đơn sau không bị lỗi này.', 'einvoice-matbao' ),
 			self::BUYER_INVALID => __( 'Sửa thông tin thanh toán của đơn theo các trường bị nêu rồi bấm "Gửi lại".', 'einvoice-matbao' ),
 			self::BUYER_SNAPSHOT_INVALID => __( 'Kiểm tra thông tin thanh toán của đơn rồi bấm "Gửi lại" để chụp lại thông tin người mua.', 'einvoice-matbao' ),
