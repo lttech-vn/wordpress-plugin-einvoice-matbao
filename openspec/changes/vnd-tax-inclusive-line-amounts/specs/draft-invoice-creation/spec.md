@@ -2,7 +2,7 @@
 
 ### Requirement: Invoice lines from stored order amounts
 Hệ thống SHALL dựng mỗi dòng hàng từ số tiền và thuế WooCommerce đã lưu trên dòng (không tính lại theo cấu hình thuế hiện tại), theo giá sau giảm giá và không có dòng chiết khấu; phí và vận chuyển là dòng riêng số lượng 1.
-Evidence: src/Invoice/DraftPayloadBuilder.php (line), tests/integration/DraftInvoiceWorkflowTest.php:24-87,162,190,213 (bỏ `MHHDVu` khi SKU rỗng và `SLuong=1` cho phí/vận chuyển: chỉ code, DraftPayloadBuilder.php:147-152,189-191)
+Evidence: src/Invoice/DraftPayloadBuilder.php:142-148,162-220 (line_tax, line), tests/integration/DraftInvoiceWorkflowTest.php:24-87,162,190,213, tests/integration/TaxInclusiveLineAmountsTest.php, tests/integration/TaxInclusiveInvoiceAcceptanceTest.php (bỏ `MHHDVu` khi SKU rỗng và `SLuong=1` cho phí/vận chuyển: chỉ code, DraftPayloadBuilder.php:173,206)
 
 Số tiền của mỗi dòng SHALL tính như sau, cho mọi dòng dù giá nhập đã gồm thuế hay chưa:
 - Tổng dòng = tiền hàng lưu trên dòng (`line_total`) + tổng thuế chưa làm tròn lưu trên dòng; Tổng dòng MUST là số nguyên đồng (xem Payload must match the order).
@@ -44,7 +44,7 @@ Số tiền của mỗi dòng SHALL tính như sau, cho mọi dòng dù giá nh�
 
 ### Requirement: Payload must match the order
 Hệ thống SHALL chặn gửi với lỗi dữ liệu khi đơn không dùng VND, có Tổng dòng (tiền hàng cộng thuế chưa làm tròn của dòng) không phải số nguyên đồng, không có dòng nào, hoặc tổng thanh toán của hóa đơn (`TgTTTBSo`) khác tổng đơn khách đã trả. Tiền hàng hoặc thuế lẻ của riêng một dòng MUST NOT tự nó gây chặn khi Tổng dòng nguyên đồng. Tổng thuế hóa đơn khác tổng thuế của đơn MUST NOT chặn gửi (xem Tax total mismatch warns after draft).
-Evidence: src/Invoice/DraftPayloadBuilder.php (build), tests/integration/DraftInvoiceWorkflowTest.php:256,269,511,542, tests/integration/BlockedDraftInvoiceTest.php:93-127,293
+Evidence: src/Invoice/DraftPayloadBuilder.php:66-132,360-367 (build, whole_vnd), tests/integration/BlockedDraftInvoiceTest.php:126-160, tests/integration/TaxInclusiveLineAmountsTest.php (test_fractional_line_gross_blocks, test_tax_total_mismatch_does_not_block_and_is_reported)
 
 #### Scenario: Non-VND
 - **WHEN** đơn dùng USD
@@ -141,6 +141,7 @@ Hệ thống SHALL lấy `TSuat` của mỗi dòng chỉ từ ID thuế suất W
 
 ### Requirement: Tax total mismatch warns after draft
 Khi tổng thanh toán khớp tổng đơn nhưng `TgTThue` khác tổng thuế của đơn, hệ thống SHALL vẫn gửi create-invoice; khi nháp được tạo hoặc nhận lại, hệ thống SHALL giữ `draft_created`, ghi cảnh báo `tax_total_mismatch` nêu hai số tiền thuế, thêm ghi chú đơn không chứa dữ liệu cá nhân và phát `einvoice_matbao_invoice_needs_attention` đúng một lần.
+Evidence: src/Invoice/DraftInvoiceWorkflow.php:678-737, tests/integration/TaxTotalMismatchWarningTest.php
 
 #### Scenario: Tax differs, total matches
 - **WHEN** đơn có tổng 60000 và các dòng cho `TgTThue=4444` nhưng WooCommerce lưu tổng thuế đơn 4445
