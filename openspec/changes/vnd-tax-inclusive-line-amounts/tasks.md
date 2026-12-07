@@ -34,6 +34,6 @@ Blocked by: 2
 
 Blocked by: 3, 4
 
-- [ ] 5.1 Chạy `composer check` (lint, phpstan, floor guard, test) trong stack `docker compose`
-- [ ] 5.2 Trên stack local, cấu hình WooCommerce "giá đã gồm thuế" 8%, đặt đơn qua checkout thật (55000×3 và 60000×1), chuyển `completed`, kiểm payload gửi tới fake Mắt Bão đúng các số trong spec và hóa đơn `draft_created`
-- [ ] 5.3 Gửi một nháp 55000×3 gồm thuế 8% lên Mắt Bão Demo (chỉ tạo nháp), đọc lại qua `invoice-detail` xác nhận `ThTien`, `TThue`, tổng giữ nguyên; ghi kết quả vào `docs/research/`
+- [x] 5.1 Chạy `composer check` (lint, phpstan, floor guard, test) trong stack `docker compose`
+- [x] 5.2 Trên stack local, cấu hình WooCommerce "giá đã gồm thuế" 8%, đặt đơn qua checkout thật (55000×3 và 60000×1), chuyển `completed`, kiểm payload gửi tới fake Mắt Bão đúng các số trong spec và hóa đơn `draft_created`
+- [x] 5.3 Gửi một nháp 55000×3 gồm thuế 8% lên Mắt Bão Demo (chỉ tạo nháp), đọc lại qua `invoice-detail` xác nhận `ThTien`, `TThue`, tổng giữ nguyên; ghi kết quả vào `docs/research/`
