@@ -2,9 +2,9 @@
 
 Blocked by: none
 
-- [ ] 1.1 Thêm `MatbaoStatus::is_milestone()`, trả true đúng với 4 và 9; viết test trong `tests/integration/MatbaoStatusTest.php`
-- [ ] 1.2 `DraftInvoiceWorkflow::mark_created()` phát `einvoice_matbao_draft_created` với bản ghi đọc lại (status `draft_created`, đúng `matbao_invoice_id`), trước phần cảnh báo thuế. Bọc try/catch và báo lỗi qua `CaughtFailure`. Viết test cho tạo mới, nhận lại qua tra cứu, tạo lại, create lỗi và listener ném exception
-- [ ] 1.3 `MatbaoStatusSync::apply()` phát `einvoice_matbao_matbao_status_changed( InvoiceRecord, ?int $from, int $to )` khi `RecordResult::WRITTEN` và trạng thái mới khác trạng thái đã đọc. Bọc try/catch như `notify()`. Viết test cho payload 1→3, trạng thái không đổi, phát hiện đồng thời và listener ném exception
+- [x] 1.1 Thêm `MatbaoStatus::is_milestone()`, trả true đúng với 4 và 9; viết test trong `tests/integration/MatbaoStatusTest.php`
+- [x] 1.2 `DraftInvoiceWorkflow::mark_created()` phát `einvoice_matbao_draft_created` với bản ghi đọc lại (status `draft_created`, đúng `matbao_invoice_id`), trước phần cảnh báo thuế. Bọc try/catch và báo lỗi qua `CaughtFailure`. Viết test cho tạo mới, nhận lại qua tra cứu, tạo lại, create lỗi và listener ném exception
+- [x] 1.3 `MatbaoStatusSync::apply()` phát `einvoice_matbao_matbao_status_changed( InvoiceRecord, ?int $from, int $to )` khi `RecordResult::WRITTEN` và trạng thái mới khác trạng thái đã đọc. Bọc try/catch như `notify()`. Viết test cho payload 1→3, trạng thái không đổi, phát hiện đồng thời và listener ném exception
 
 ## 2. Công tắc tin tiến độ trong cài đặt
 
