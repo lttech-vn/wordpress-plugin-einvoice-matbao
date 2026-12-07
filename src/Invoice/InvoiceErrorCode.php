@@ -32,7 +32,7 @@ enum InvoiceErrorCode: string {
 	/** The draft's tax total differs from the tax WooCommerce recorded on the order; payment total matches. Warning only. */
 	case TAX_TOTAL_MISMATCH = 'tax_total_mismatch';
 
-	case REFERENCE_TOO_LONG      = 'reference_too_long';
+	case REFERENCE_TOO_LONG = 'reference_too_long';
 
 	/** The buyer of a completed order no longer passes BuyerRules (billing edited after checkout). */
 	case BUYER_INVALID = 'buyer_invalid';
