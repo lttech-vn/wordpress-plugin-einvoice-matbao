@@ -2,9 +2,9 @@
 
 Blocked by: none
 
-- [ ] 1.1 Viết test (`InvoiceErrorCodeTest`) cho `tax_total_mismatch`: kind `data`, nhãn, hướng dẫn đúng nguyên văn trong delta `failure-alerts`; nháp `draft_created` mang mã này được `InvoiceRecord::needs_admin()` coi là cần admin
-- [ ] 1.2 Thêm `InvoiceErrorCode::TAX_TOTAL_MISMATCH`, nhãn, hướng dẫn và predicate `is_draft_data_warning()`; mở rộng `InvoiceRecord::needs_admin()` (design D5)
-- [ ] 1.3 Test admin notice hiện nháp mang `tax_total_mismatch` kèm nhãn và hướng dẫn (scenario *Draft with warning shown to admin*)
+- [x] 1.1 Viết test (`InvoiceErrorCodeTest`) cho `tax_total_mismatch`: kind `data`, nhãn, hướng dẫn đúng nguyên văn trong delta `failure-alerts`; nháp `draft_created` mang mã này được `InvoiceRecord::needs_admin()` coi là cần admin
+- [x] 1.2 Thêm `InvoiceErrorCode::TAX_TOTAL_MISMATCH`, nhãn, hướng dẫn và predicate `is_draft_data_warning()`; mở rộng `InvoiceRecord::needs_admin()` (design D5)
+- [x] 1.3 Test admin notice hiện nháp mang `tax_total_mismatch` kèm nhãn và hướng dẫn (scenario *Draft with warning shown to admin*)
 
 ## 2. Tính số tiền dòng và đối chiếu tổng trong payload
 
