@@ -120,6 +120,13 @@ Muốn đặt riêng cho một sản phẩm, mở trang sửa sản phẩm, đi�
 
 Tạo **custom bot** trong group Lark nhận cảnh báo, dán **Webhook URL** và **Secret ký** (nếu bot bật ký), tick **Bật cảnh báo Lark**, bấm **Lưu webhook** rồi **Gửi tin nhắn kiểm tra**. Webhook và secret được lưu mã hóa. Bỏ tick để tạm ngừng gửi tin mà vẫn giữ webhook; khi tắt, thông báo trong wp-admin vẫn hiện kèm ghi chú đã tắt cảnh báo Lark, và các lỗi phát sinh lúc tắt không được gửi bù khi bật lại. Site đã lưu webhook từ trước khi có công tắc được coi là đang bật.
 
+**Tin tiến độ (tùy chọn):** hai công tắc **Báo khi tạo nháp** và **Báo khi hóa đơn được cấp mã/phê duyệt** mặc định tắt, kể cả khi site đã có webhook. Hai công tắc dùng chung webhook của cảnh báo Lark, nên cần lưu webhook trước; bật công tắc khi chưa có webhook sẽ bị từ chối.
+
+- **Báo khi tạo nháp:** gửi tin mỗi khi có hóa đơn nháp, kể cả nháp được tạo lại.
+- **Báo khi hóa đơn được cấp mã/phê duyệt:** gửi tin khi trạng thái chuyển sang *Đã cấp mã/tiếp nhận* hoặc *[Mẫu 04/SS] CQT đã phê duyệt*.
+
+Tin tiến độ có nội dung cùng mức riêng tư với tin cảnh báo: số đơn, nhãn trạng thái và đường dẫn tới đơn, không có thông tin người mua. Khi công tắc đang tắt, sự kiện xảy ra lúc đó không được gửi bù khi bật lại.
+
 Tin Lark chỉ gồm mã đơn, loại lỗi, **Cách xử lý** (hướng dẫn cụ thể cho loại lỗi đó) và đường dẫn tới đơn trong wp-admin, không có thông tin cá nhân người mua.
 
 ### Thuế GTGT của sản phẩm (WooCommerce)
