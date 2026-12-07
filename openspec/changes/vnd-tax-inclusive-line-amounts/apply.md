@@ -22,8 +22,8 @@
 
 ## Commits
 
-- **Range**: `d33f1bf..3b5785e` (this receipt commit follows)
-- **Count**: `16` (+1 receipt)
+- **Range**: `d33f1bf..5005ff1` (receipt update commit follows)
+- **Count**: `18` (+1 receipt update)
 
 ---
 
@@ -51,11 +51,13 @@ none
 | Task 5 | sequential | `9fb5f43..8b95678` | controller-run E2E; covered by final review | n/a |
 | Final review fix wave | sequential | `0ed9955..76718a8` | final review: with fixes → re-review: all addressed | n/a |
 | Doc follow-up | sequential | `76718a8..3b5785e` | user-guide wording from re-review note | n/a |
+| Acceptance tests | sequential | `0a378df..5005ff1` | 4 tests from AC matrix; RED on pre-change code, GREEN now | n/a |
 
 ---
 
 ## Verification evidence (apply)
 
+- Acceptance tests `TaxInclusiveInvoiceAcceptanceTest` (Store API checkout, 10%/5%/3.5%, per-line rounding, resend of a blocked order): 4/4 pass; all 4 fail on `d33f1bf` code. Full integration at `5005ff1`: 1277 tests OK; lint and phpstan clean.
 - `composer check` at `3b5785e`: lint clean, phpstan no errors, floor guard OK, integration 1273 tests OK, without-WooCommerce 8 tests OK.
 - E2E local: order #24 placed through Checkout (Blocks) with prices including tax 8% (55000×3 + 60000), completed in wp-admin → `draft_created`; payload to fake Mat Bao matches spec (TThue 12222/4444, ThTien 152778/55556, TgTTTBSo 225000).
 - Mat Bao demo: draft `SPVT261207181522` (55000×3, 8%) with the plugin-built payload, sent from the host because Kiri containers had no outbound internet; Mat Bao stored ThTien 152778, TThue 12222, TgTTTBSo 165000, DGia 50925.92593. See `docs/research/demo-tax-inclusive-draft.md`.
