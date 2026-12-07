@@ -422,12 +422,16 @@ final class SettingsController {
 		$url      = trim( self::raw_param( $request, 'webhook_url' ) );
 		$secret   = trim( self::raw_param( $request, 'secret' ) );
 
-		$clear_secret = '' !== self::raw_param( $request, 'clear_secret' );
-		$enabled      = '1' === self::raw_param( $request, 'enabled' );
+		$clear_secret  = '' !== self::raw_param( $request, 'clear_secret' );
+		$enabled       = '1' === self::raw_param( $request, 'enabled' );
+		$notify_draft  = '1' === self::raw_param( $request, 'notify_draft' );
+		$notify_issued = '1' === self::raw_param( $request, 'notify_issued' );
 
 		// Turning alerts off needs no webhook, so it also works when the stored one cannot be decrypted.
-		if ( ! $enabled && '' === $url && '' === $secret && ! $clear_secret ) {
-			( new Settings() )->save_lark_enabled( false );
+		if ( ! $enabled && ! $notify_draft && ! $notify_issued && '' === $url && '' === $secret && ! $clear_secret ) {
+			$settings = new Settings();
+			$settings->save_lark_enabled( false );
+			$settings->save_lark_notify( false, false );
 
 			return Fragment::success( __( 'Đã tắt cảnh báo Lark. Webhook đã lưu được giữ nguyên.', 'einvoice-matbao' ) );
 		}
@@ -446,7 +450,9 @@ final class SettingsController {
 
 		// A blank URL with no stored webhook failed validation above, so enabling always has a webhook to send to.
 		$store->save_lark( new LarkWebhook( $url, $secret ) );
-		( new Settings() )->save_lark_enabled( $enabled );
+		$settings = new Settings();
+		$settings->save_lark_enabled( $enabled );
+		$settings->save_lark_notify( $notify_draft, $notify_issued );
 
 		return Fragment::success( __( 'Đã lưu webhook Lark (mã hóa).', 'einvoice-matbao' ) );
 	}

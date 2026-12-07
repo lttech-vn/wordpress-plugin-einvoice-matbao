@@ -135,6 +135,35 @@ final class Settings {
 	}
 
 	/**
+	 * Whether Lark gets a message when a draft invoice is created (off until switched on).
+	 */
+	public function lark_notify_draft(): bool {
+		return '1' === $this->string_value( 'lark_notify_draft' );
+	}
+
+	/**
+	 * Whether Lark gets a message when an invoice is issued or approved by the tax authority (off until switched on).
+	 */
+	public function lark_notify_issued(): bool {
+		return '1' === $this->string_value( 'lark_notify_issued' );
+	}
+
+	/**
+	 * Stores both Lark progress switches.
+	 *
+	 * @param bool $draft  Notify on draft creation.
+	 * @param bool $issued Notify on issue/approval.
+	 */
+	public function save_lark_notify( bool $draft, bool $issued ): void {
+		$this->update(
+			array(
+				'lark_notify_draft'  => $draft ? '1' : '0',
+				'lark_notify_issued' => $issued ? '1' : '0',
+			)
+		);
+	}
+
+	/**
 	 * Whether error monitoring is switched on in the UI (off by default).
 	 */
 	public function monitoring_enabled(): bool {

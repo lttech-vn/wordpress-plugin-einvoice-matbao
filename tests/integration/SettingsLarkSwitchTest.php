@@ -43,4 +43,27 @@ final class SettingsLarkSwitchTest extends WP_UnitTestCase {
 
 		$this->assertSame( 'Cái', $settings->default_unit() );
 	}
+
+	public function test_progress_switches_default_off_even_with_webhook(): void {
+		$settings = new Settings();
+
+		$this->assertFalse( $settings->lark_notify_draft() );
+		$this->assertFalse( $settings->lark_notify_issued() );
+	}
+
+	public function test_saved_progress_switches_win(): void {
+		$settings = new Settings();
+		$settings->save_lark_notify( true, false );
+
+		$this->assertTrue( $settings->lark_notify_draft() );
+		$this->assertFalse( $settings->lark_notify_issued() );
+	}
+
+	public function test_saving_progress_keeps_alert_switch(): void {
+		$settings = new Settings();
+		$settings->save_lark_enabled( true );
+		$settings->save_lark_notify( true, true );
+
+		$this->assertTrue( $settings->lark_enabled( false ) );
+	}
 }

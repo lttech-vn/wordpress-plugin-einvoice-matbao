@@ -317,6 +317,93 @@ final class SettingsCredentialsRestTest extends SettingsRestTestCase {
 		$this->assertSame( self::LARK_SECRET, $lark?->secret );
 	}
 
+	public function test_turn_on_draft_notifications_keeps_webhook(): void {
+		$this->with_encryption_key();
+		$this->htmx(
+			'POST',
+			'/settings/lark',
+			array(
+				'webhook_url' => self::LARK_WEBHOOK,
+				'secret'      => self::LARK_SECRET,
+				'enabled'     => '1',
+			)
+		);
+
+		$response = $this->htmx(
+			'POST',
+			'/settings/lark',
+			array(
+				'webhook_url'  => '',
+				'enabled'      => '1',
+				'notify_draft' => '1',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( ( new Settings() )->lark_notify_draft() );
+		$this->assertFalse( ( new Settings() )->lark_notify_issued() );
+		$lark = ( new CredentialStore() )->lark();
+		$this->assertSame( self::LARK_WEBHOOK, $lark?->webhook_url );
+		$this->assertSame( self::LARK_SECRET, $lark?->secret );
+	}
+
+	public function test_progress_switch_without_any_webhook_is_refused(): void {
+		$this->with_encryption_key();
+
+		$response = $this->htmx( 'POST', '/settings/lark', array( 'notify_issued' => '1' ) );
+
+		$this->assertSame( 422, $response->get_status() );
+		$settings = new Settings();
+		$this->assertFalse( $settings->lark_enabled( false ) );
+		$this->assertFalse( $settings->lark_notify_draft() );
+		$this->assertFalse( $settings->lark_notify_issued() );
+		$this->assertFalse( ( new CredentialStore() )->has_lark() );
+	}
+
+	public function test_turning_off_progress_keeps_alert_and_webhook(): void {
+		$this->with_encryption_key();
+		$this->htmx(
+			'POST',
+			'/settings/lark',
+			array(
+				'webhook_url'   => self::LARK_WEBHOOK,
+				'enabled'       => '1',
+				'notify_draft'  => '1',
+				'notify_issued' => '1',
+			)
+		);
+
+		$response = $this->htmx(
+			'POST',
+			'/settings/lark',
+			array(
+				'webhook_url' => '',
+				'enabled'     => '1',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertStringNotContainsString( 'Đã tắt cảnh báo Lark', $this->html( $response ) );
+		$settings = new Settings();
+		$this->assertTrue( $settings->lark_enabled( false ) );
+		$this->assertFalse( $settings->lark_notify_draft() );
+		$this->assertFalse( $settings->lark_notify_issued() );
+		$this->assertTrue( ( new CredentialStore() )->has_lark() );
+	}
+
+	public function test_all_switches_off_without_webhook_is_saved(): void {
+		$this->with_encryption_key();
+
+		$response = $this->htmx( 'POST', '/settings/lark', array() );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertStringContainsString( 'data-einv-status="success"', $this->html( $response ) );
+		$settings = new Settings();
+		$this->assertFalse( $settings->lark_enabled( false ) );
+		$this->assertFalse( $settings->lark_notify_draft() );
+		$this->assertFalse( $settings->lark_notify_issued() );
+	}
+
 	public function test_lark_switch_on_with_a_new_webhook_is_saved(): void {
 		$this->with_encryption_key();
 
@@ -367,10 +454,14 @@ final class SettingsCredentialsRestTest extends SettingsRestTestCase {
 		$this->assertTrue( ( new CredentialStore() )->has_lark() );
 		$this->assertNull( ( new CredentialStore() )->lark() );
 
+		( new Settings() )->save_lark_notify( true, true );
+
 		$response = $this->htmx( 'POST', '/settings/lark', array( 'webhook_url' => '' ) );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertFalse( ( new Settings() )->lark_enabled( true ) );
+		$this->assertFalse( ( new Settings() )->lark_notify_draft() );
+		$this->assertFalse( ( new Settings() )->lark_notify_issued() );
 		$this->assertTrue( ( new CredentialStore() )->has_lark(), 'The stored webhook is untouched.' );
 	}
 
