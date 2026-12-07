@@ -11,7 +11,7 @@
 
 - **Worktree path**: `/Users/naicoi/Projects/wordpress/wordpress-plugin-einvoice-matbao.lark-success-notifications`
 - **Worktree branch**: `lark-success-notifications`
-- **Feature branch**: `main` (apply bắt đầu trên integration branch: artifact commit `87a09e8` nằm trên `main` local, chưa push; finalize phải dùng escape hatch thủ công hoặc tạo feature branch trước khi mở PR)
+- **Feature branch**: `feat/lark-success-notifications` (apply bắt đầu trên `main` local; khi finalize, user duyệt tạo feature branch từ `cb36419` và đặt lại `main` local về `origin/main` `de5485b`)
 - **Base branch**: `main`
 
 ---
