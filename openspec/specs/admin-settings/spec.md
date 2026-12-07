@@ -222,7 +222,7 @@ Evidence: src/Admin/AdminTabs.php:13-52, src/Admin/SettingsPage.php:82-156, test
 Mỗi tab cấu hình SHALL chứa đúng các form của nhóm mình, giữ nguyên route và hành vi của các form đã có:
 - `connection`: form credential Mắt Bão và form chọn mẫu hóa đơn mặc định.
 - `invoicing`: form mã tham chiếu/người mua vãng lai, form đơn vị tính và card ánh xạ thuế Mắt Bão.
-- `notifications`: form cảnh báo Lark (xem failure-alerts) và form giám sát lỗi (xem error-monitoring), mỗi form là một thẻ riêng với vùng kết quả riêng.
+- `notifications`: form Lark (công tắc cảnh báo lỗi theo failure-alerts, hai công tắc tin tiến độ theo lark-progress-notifications) và form giám sát lỗi (xem error-monitoring), mỗi form là một thẻ riêng với vùng kết quả riêng.
 - `advanced`: công tắc xóa dữ liệu khi gỡ plugin.
 
 Evidence: src/Admin/SettingsPage.php:138-147,162-330, src/Uninstall/UninstallSettingsController.php:74-102, tests/integration/SettingsPageTest.php:158-205, tests/e2e/army/tabs.army.ts:35-40
@@ -233,7 +233,7 @@ Evidence: src/Admin/SettingsPage.php:138-147,162-330, src/Uninstall/UninstallSet
 
 #### Scenario: Notifications tab contents
 - **WHEN** Administrator mở tab Thông báo
-- **THEN** trang có form Lark (công tắc bật, webhook, secret, nút gửi tin kiểm tra) và form giám sát lỗi (công tắc bật, DSN, tỉ lệ lấy mẫu performance, nút gửi event thử), không có form credential Mắt Bão
+- **THEN** trang có form Lark (công tắc bật cảnh báo, công tắc "Báo khi tạo nháp", công tắc "Báo khi hóa đơn được cấp mã/phê duyệt", webhook, secret, nút gửi tin kiểm tra) và form giám sát lỗi (công tắc bật, DSN, tỉ lệ lấy mẫu performance, nút gửi event thử), không có form credential Mắt Bão
 
 #### Scenario: Saving one notification card
 - **WHEN** Administrator lưu form Lark trong tab Thông báo
