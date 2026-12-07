@@ -23,6 +23,30 @@ Với mỗi dòng sản phẩm, phí và vận chuyển, plugin đối chiếu t
 
 Ngoại lệ: dòng phí/vận chuyển **0 đồng** (tiền hàng và tiền thuế đều 0) bị bỏ khỏi hóa đơn, kể cả khi không có thuế suất. Dòng sản phẩm 0 đồng vẫn cần thuế suất như mọi dòng khác.
 
+## Cách plugin tách thuế từng dòng
+
+WooCommerce có thể lưu giá **đã gồm thuế** (*Prices entered with tax*). Plugin xử lý cả hai cách: luôn dùng số tiền đã lưu trên từng dòng đơn, không tính lại thuế theo cấu hình hiện tại.
+
+1. **Tổng dòng** = tiền hàng + tiền thuế của dòng (đã trừ giảm giá). Tổng dòng phải là số nguyên đồng.
+2. **Tiền thuế** = Tổng dòng × thuế suất ÷ (100 + thuế suất), làm tròn đến đồng; nửa đồng làm tròn lên. Thuế suất 0%, KCT, KKKNT tính bằng 0.
+3. **Tiền hàng** = Tổng dòng − tiền thuế.
+4. **Đơn giá** = tiền hàng chưa làm tròn ÷ số lượng, giữ tối đa 6 chữ số thập phân. Đơn giá có thể lẻ nên nhân lại có thể lệch tiền hàng vài phần đồng.
+
+**Ví dụ:** dòng 3 cái, tổng dòng **55000 đồng**, thuế 8%:
+
+| Mục | Giá trị | Cách tính |
+|---|---|---|
+| Tổng dòng | 55000 | Số đã lưu trên đơn |
+| Tiền thuế | 4074 | 55000 × 8 ÷ 108 = 4074,07 → 4074 |
+| Tiền hàng | 50926 | 55000 − 4074 |
+| Đơn giá | 16975,308642 | (55000 − 4074,074074) ÷ 3, giữ phần thập phân, không làm tròn |
+
+**Khi nào plugin chặn hoặc cảnh báo:**
+
+- **Chặn *Số tiền không nguyên đồng*:** chỉ khi **tổng dòng** (tiền hàng + thuế) có số lẻ. Tiền hàng hoặc tiền thuế lẻ riêng lẻ mà tổng dòng nguyên đồng thì không bị chặn. Kiểm tra giá và giảm giá của dòng đó trên đơn.
+- **Chặn *Tổng thanh toán không khớp*** (`totals_mismatch`): tổng thanh toán của hóa đơn khác số tiền khách đã trả.
+- **Cảnh báo *Tiền thuế hóa đơn khác đơn*** (`tax_total_mismatch`): tổng thanh toán khớp nhưng tổng tiền thuế trên nháp khác tổng thuế WooCommerce ghi trên đơn, có thể do làm tròn từng dòng. Nháp **vẫn được tạo** và đơn có ghi chú cảnh báo. Trước khi ký, đối chiếu tiền thuế từng dòng của nháp trên Mắt Bão và sửa trên nháp nếu cần.
+
 ## Bước 1: cấu hình chung của WooCommerce
 
 Mở **WooCommerce → Cài đặt → Chung** (*Settings → General*):
@@ -39,7 +63,7 @@ Mở tab **Thuế** (*Tax*), phần **Tùy chọn thuế** (*Tax options*):
 
 | Tùy chọn | Khuyến nghị | Lý do |
 |---|---|---|
-| Giá nhập đã gồm thuế (*Prices entered with tax*) | **Không, giá chưa gồm thuế** | Cấu hình đã kiểm thử; giá gồm thuế dễ sinh tiền thuế lẻ đồng → lỗi *Số tiền không nguyên đồng* |
+| Giá nhập đã gồm thuế (*Prices entered with tax*) | **Cả hai lựa chọn đều được hỗ trợ**; chọn theo cách cửa hàng nhập giá | Plugin tách thuế từng dòng từ tổng đã lưu (xem [Cách plugin tách thuế từng dòng](#cách-plugin-tách-thuế-từng-dòng)) |
 | Tính thuế dựa trên (*Calculate tax based on*) | **Địa chỉ cửa hàng** (*Shop base address*) | Thuế không phụ thuộc địa chỉ khách, nên mọi đơn đều khớp thuế suất (xem [Bước 2](#bước-2-tạo-lớp-thuế-và-thuế-suất)) |
 | Lớp thuế vận chuyển (*Shipping tax class*) | Theo lớp thuế cụ thể kế toán chọn, hoặc *Dựa trên sản phẩm trong giỏ* | Dòng vận chuyển cũng cần đúng một thuế suất |
 | Làm tròn thuế ở tổng phụ (*Round tax at subtotal level*) | **Không** | Thuế làm tròn theo từng dòng, khớp từng dòng hóa đơn |
