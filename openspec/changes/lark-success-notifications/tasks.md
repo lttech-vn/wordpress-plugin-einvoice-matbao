@@ -28,5 +28,5 @@ Blocked by: 1, 2
 
 Blocked by: 3
 
-- [ ] 4.1 Cập nhật mục "Cảnh báo Lark" trong `docs/huong-dan-su-dung.md`: hai công tắc mới, nội dung tin, mặc định tắt
-- [ ] 4.2 Ghi hai hook public trong `docs/phat-trien.md`: tham số, lưu ý payload là bản ghi đầy đủ, phát bất kể công tắc
+- [x] 4.1 Cập nhật mục "Cảnh báo Lark" trong `docs/huong-dan-su-dung.md`: hai công tắc mới, nội dung tin, mặc định tắt
+- [x] 4.2 Ghi hai hook public trong `docs/phat-trien.md`: tham số, lưu ý payload là bản ghi đầy đủ, phát bất kể công tắc
