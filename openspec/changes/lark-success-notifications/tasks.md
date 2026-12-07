@@ -18,11 +18,11 @@ Blocked by: none
 
 Blocked by: 1, 2
 
-- [ ] 3.1 Lớp mới `src/Alert/ProgressNotifications.php`: đăng ký listener cho hai hook; kiểm tra công tắc rồi xếp action `einvoice_matbao_send_progress` trong `DraftInvoiceWorkflow::GROUP`; queue lỗi (exception hoặc trả 0) chỉ log
-- [ ] 3.2 Hàm gửi: kiểm tra lại công tắc và webhook, soạn tin (số đơn, nhãn, liên kết admin), gửi qua `LarkClient`, thử lại theo `InvoiceAlerts::LARK_BACKOFF_SECONDS`; lỗi cuối cùng gọi `error_log` và `CaughtFailure::report(..., 'progress_notifications', ...)`
-- [ ] 3.3 Đăng ký trong `src/Plugin.php`
-- [ ] 3.4 Trích `configure_lark()` và `run_actions( string $hook )` vào trait `tests/integration/Support/LarkFixture.php`, dùng trong `InvoiceAlertTest`, `SameHintEverywhereTest`, `WorkflowMonitoringTest` và test mới
-- [ ] 3.5 Viết test tích hợp mới `tests/integration/ProgressNotificationTest.php` cho các scenario của `lark-progress-notifications` (nháp, hoàn tất, privacy, async, thử lại, công tắc, vô hiệu hóa) và scenario "Alerts off, progress on" của `failure-alerts`
+- [x] 3.1 Lớp mới `src/Alert/ProgressNotifications.php`: đăng ký listener cho hai hook; kiểm tra công tắc rồi xếp action `einvoice_matbao_send_progress` trong `DraftInvoiceWorkflow::GROUP`; queue lỗi (exception hoặc trả 0) chỉ log
+- [x] 3.2 Hàm gửi: kiểm tra lại công tắc và webhook, soạn tin (số đơn, nhãn, liên kết admin), gửi qua `LarkClient`, thử lại theo `InvoiceAlerts::LARK_BACKOFF_SECONDS`; lỗi cuối cùng gọi `error_log` và `CaughtFailure::report(..., 'progress_notifications', ...)`
+- [x] 3.3 Đăng ký trong `src/Plugin.php`
+- [x] 3.4 Trích `configure_lark()` và `run_actions( string $hook )` vào trait `tests/integration/Support/LarkFixture.php`, dùng trong `InvoiceAlertTest`, `SameHintEverywhereTest`, `WorkflowMonitoringTest` và test mới
+- [x] 3.5 Viết test tích hợp mới `tests/integration/ProgressNotificationTest.php` cho các scenario của `lark-progress-notifications` (nháp, hoàn tất, privacy, async, thử lại, công tắc, vô hiệu hóa) và scenario "Alerts off, progress on" của `failure-alerts`
 
 ## 4. Tài liệu
 
