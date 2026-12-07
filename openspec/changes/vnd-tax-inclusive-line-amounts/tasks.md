@@ -20,9 +20,9 @@ Blocked by: none
 
 Blocked by: 1, 2
 
-- [ ] 3.1 Viết test workflow cho *Tax total mismatch warns after draft*: lệch thuế 4444/4445 vẫn tạo nháp, `draft_created` + `tax_total_mismatch`, lý do chứa hai số, order note không có dữ liệu cá nhân, hook phát đúng một lần; thuế khớp thì không mã/không hook; create thất bại thì mang lỗi của lần gửi
-- [ ] 3.2 Truyền `?TaxTotalMismatch` từ `send_claimed` vào `mark_created` (cả nhánh tạo mới và nhánh nhận nháp qua `settle_by_lookup`), ghi cảnh báo cùng `update_status`, thêm order note, phát `einvoice_matbao_invoice_needs_attention` (design D5)
-- [ ] 3.3 Viết test *Later order change replaces the warning*: đơn sửa tổng sau nháp hoặc trong lúc create → `error_code` cuối `order_amounts_changed`, hook phát cho từng cảnh báo, order note thuế còn
+- [x] 3.1 Viết test workflow cho *Tax total mismatch warns after draft*: lệch thuế 4444/4445 vẫn tạo nháp, `draft_created` + `tax_total_mismatch`, lý do chứa hai số, order note không có dữ liệu cá nhân, hook phát đúng một lần; thuế khớp thì không mã/không hook; create thất bại thì mang lỗi của lần gửi
+- [x] 3.2 Truyền `?TaxTotalMismatch` từ `send_claimed` vào `mark_created` (cả nhánh tạo mới và nhánh nhận nháp qua `settle_by_lookup`), ghi cảnh báo cùng `update_status`, thêm order note, phát `einvoice_matbao_invoice_needs_attention` (design D5)
+- [x] 3.3 Viết test *Later order change replaces the warning*: đơn sửa tổng sau nháp hoặc trong lúc create → `error_code` cuối `order_amounts_changed`, hook phát cho từng cảnh báo, order note thuế còn
 
 ## 4. Tài liệu thiết lập thuế
 
