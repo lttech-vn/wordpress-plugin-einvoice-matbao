@@ -245,6 +245,91 @@ final class SettingsMonitoringRestTest extends SettingsRestTestCase {
 		$this->assertStringContainsString( 'Hằng EINVOICE_MATBAO_SENTRY_DSN không hợp lệ', $tab );
 	}
 
+	public function test_default_request_sample_rate_is_point_one(): void {
+		$this->assertSame( 0.1, ( new Settings() )->request_sample_rate() );
+		$this->assertSame( 0.1, MonitoringConfig::current()->request_sample_rate );
+		$this->assertMatchesRegularExpression( '/<input[^>]*name="request_sample_rate"[^>]*min="0"[^>]*max="1"[^>]*step="any"/', $this->tab_html() );
+	}
+
+	public function test_request_rate_out_of_range_rejected(): void {
+		$this->with_encryption_key();
+		( new Settings() )->save_monitoring( false, 0.25, 0.3 );
+
+		$html = $this->save(
+			array(
+				'enabled'             => '1',
+				'dsn'                 => self::DSN,
+				'traces_sample_rate'  => '1',
+				'request_sample_rate' => '-0.1',
+			)
+		);
+
+		$this->assertStringContainsString( 'data-einv-status="error"', $html );
+		$this->assertStringContainsString( 'Tỉ lệ lấy mẫu checkout/lưu đơn phải là số từ 0 đến 1', $html );
+		$this->assertSame( 0.3, ( new Settings() )->request_sample_rate() );
+		$this->assertSame( 0.25, ( new Settings() )->traces_sample_rate() );
+		$this->assertFalse( ( new CredentialStore() )->has_sentry_dsn() );
+	}
+
+	public function test_request_rate_saved(): void {
+		$html = $this->save(
+			array(
+				'traces_sample_rate'  => '1',
+				'request_sample_rate' => '0.25',
+			)
+		);
+
+		$this->assertStringContainsString( 'data-einv-status="success"', $html );
+		$this->assertSame( 0.25, MonitoringConfig::current()->request_sample_rate );
+		$this->assertStringContainsString( 'value="0.25"', $this->tab_html() );
+	}
+
+	public function test_request_rate_constant_wins(): void {
+		( new Settings() )->save_monitoring( false, 1.0, 1.0 );
+		$this->monitoring_constants( array( 'EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE' => 0 ) );
+
+		$config = MonitoringConfig::current();
+		$this->assertSame( 0.0, $config->request_sample_rate );
+		$this->assertTrue( $config->request_rate_from_constant );
+		$tab = $this->tab_html();
+		$this->assertStringContainsString( 'Đặt trong wp-config', $tab );
+		$this->assertMatchesRegularExpression( '/<input[^>]*name="request_sample_rate"[^>]*readonly/', $tab );
+
+		$html = $this->save(
+			array(
+				'traces_sample_rate'  => '1',
+				'request_sample_rate' => '0.7',
+			)
+		);
+
+		$this->assertStringContainsString( 'data-einv-status="success"', $html );
+		$this->assertSame( 1.0, ( new Settings() )->request_sample_rate() );
+	}
+
+	public function test_invalid_request_rate_constant_ignored(): void {
+		( new Settings() )->save_monitoring( false, 1.0, 0.2 );
+		$this->monitoring_constants( array( 'EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE' => 'cao' ) );
+
+		$config = MonitoringConfig::current();
+		$tab    = $this->tab_html();
+
+		$this->assertSame( 0.2, $config->request_sample_rate );
+		$this->assertTrue( $config->request_rate_constant_invalid );
+		$this->assertFalse( $config->request_rate_from_constant );
+		$this->assertStringContainsString( 'Hằng EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE không hợp lệ', $tab );
+		$this->assertDoesNotMatchRegularExpression( '/<input[^>]*name="request_sample_rate"[^>]*readonly/', $tab );
+	}
+
+	public function test_existing_save_without_request_rate_keeps_it(): void {
+		( new Settings() )->save_monitoring( false, 1.0, 0.4 );
+
+		$html = $this->save( array( 'traces_sample_rate' => '0.5' ) );
+
+		$this->assertStringContainsString( 'data-einv-status="success"', $html );
+		$this->assertSame( 0.4, ( new Settings() )->request_sample_rate() );
+		$this->assertSame( 0.5, ( new Settings() )->traces_sample_rate() );
+	}
+
 	public function test_test_event_success(): void {
 		$this->enable_monitoring();
 		$sink = SentrySink::install( $this->http, 'sentry.test', 3 );

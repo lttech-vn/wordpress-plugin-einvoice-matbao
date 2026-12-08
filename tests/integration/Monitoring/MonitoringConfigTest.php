@@ -197,6 +197,24 @@ final class MonitoringConfigTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_request_sample_rate_constant_bounds(): void {
+		( new Settings() )->save_monitoring( false, 1.0, 0.2 );
+		$cases = array(
+			'0.5' => array( 0.5, true, false ),
+			'1.5' => array( 0.2, false, true ),
+			'-1'  => array( 0.2, false, true ),
+			'cao' => array( 0.2, false, true ),
+		);
+		foreach ( $cases as $value => $expected ) {
+			remove_all_filters( 'einvoice_matbao_monitoring_constants' );
+			$this->constants( array( MonitoringConfig::REQUEST_SAMPLE_RATE_CONSTANT => $value ) );
+			$config = MonitoringConfig::current();
+			$this->assertSame( $expected[0], $config->request_sample_rate, "constant '$value'" );
+			$this->assertSame( $expected[1], $config->request_rate_from_constant, "constant '$value'" );
+			$this->assertSame( $expected[2], $config->request_rate_constant_invalid, "constant '$value'" );
+		}
+	}
+
 	public function test_stored_ciphertext(): void {
 		( new CredentialStore() )->save_sentry_dsn( self::DSN );
 

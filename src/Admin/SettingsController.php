@@ -509,6 +509,11 @@ final class SettingsController {
 			return Fragment::error( __( 'Tỉ lệ lấy mẫu phải là số từ 0 đến 1.', 'einvoice-matbao' ) );
 		}
 
+		$request_rate = $config->request_rate_from_constant ? null : self::request_rate_param( $request );
+		if ( false === $request_rate ) {
+			return Fragment::error( __( 'Tỉ lệ lấy mẫu checkout/lưu đơn phải là số từ 0 đến 1.', 'einvoice-matbao' ) );
+		}
+
 		$dsn = 'constant' === $config->dsn_source ? '' : trim( self::raw_param( $request, 'dsn' ) );
 		if ( '' !== $dsn ) {
 			if ( null === SentryDsn::parse( $dsn ) ) {
@@ -521,7 +526,7 @@ final class SettingsController {
 
 		$settings = new Settings();
 		$enabled  = $config->enabled_from_constant ? $settings->monitoring_enabled() : '1' === self::raw_param( $request, 'enabled' );
-		$settings->save_monitoring( $enabled, (float) $rate );
+		$settings->save_monitoring( $enabled, (float) $rate, $request_rate );
 		if ( '' !== $dsn ) {
 			( new CredentialStore() )->save_sentry_dsn( $dsn );
 		}
@@ -650,6 +655,25 @@ final class SettingsController {
 	 */
 	private static function text_param( WP_REST_Request $request, string $name ): string {
 		return trim( sanitize_text_field( self::raw_param( $request, $name ) ) );
+	}
+
+	/**
+	 * The posted request path sample rate: null when the field is absent (keep the stored value),
+	 * false when present but not a number in [0, 1].
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	private static function request_rate_param( WP_REST_Request $request ): float|false|null {
+		if ( null === $request->get_param( 'request_sample_rate' ) ) {
+			return null;
+		}
+
+		$raw = trim( self::raw_param( $request, 'request_sample_rate' ) );
+		if ( ! is_numeric( $raw ) || (float) $raw < 0.0 || (float) $raw > 1.0 ) {
+			return false;
+		}
+
+		return (float) $raw;
 	}
 
 	/**
