@@ -38,7 +38,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		Monitor::flush_at_shutdown();
 
-		$this->assertSame( array( 'finish', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'finish', 'budget', 'flush', 'send_deferred', 'budget' ), $calls->getArrayCopy() );
 	}
 
 	public function test_no_finish_function_flushes_synchronously(): void {
@@ -47,7 +47,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		Monitor::flush_at_shutdown();
 
-		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred', 'budget' ), $calls->getArrayCopy() );
 	}
 
 	public function test_throwing_finish_still_flushes(): void {
@@ -61,7 +61,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		$log = self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
 
-		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred', 'budget' ), $calls->getArrayCopy() );
 		$this->assertStringContainsString( 'monitoring failed (RuntimeException)', $log );
 	}
 
@@ -105,10 +105,22 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 		Monitor::flush_at_shutdown();
 		$http->uninstall();
 
-		$this->assertLessThanOrEqual( 3.0 + 2.0, $clock );
+		// Budget 3.0: the first POST ends at 2.0, the second is capped at 1.0 and ends at 4.0, then the budget is exhausted.
+		$this->assertSame( 2, $sink->request_count() );
+		$this->assertSame( 4.0, $clock );
 		$this->assertSame( 0, count( $sink->transactions() ) );
-		$this->assertGreaterThanOrEqual( 1, $sink->request_count() );
-		$this->assertLessThanOrEqual( 2, $sink->request_count() );
+	}
+
+	public function test_budget_cleared_after_shutdown_flush(): void {
+		$this->enable_monitoring( 1.0 );
+		$budget  = new SendBudget( static fn(): float => 100.0 );
+		$backend = new SentryBackend( MonitoringConfig::current(), new Scrubber(), null, $budget );
+		Monitor::reset_for_tests( $backend, static fn() => null );
+
+		Monitor::flush_at_shutdown();
+
+		$this->assertGreaterThan( 1_000_000.0, $budget->remaining() );
+		$this->assertFalse( $budget->exhausted() );
 	}
 
 	public function test_no_finish_request_discards_deferred_but_sends_logs(): void {
@@ -154,7 +166,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
 
-		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred', 'budget' ), $calls->getArrayCopy() );
 	}
 
 	public function test_registered_at_php_int_max(): void {

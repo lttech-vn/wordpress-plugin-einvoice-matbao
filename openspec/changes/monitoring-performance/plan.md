@@ -46,7 +46,7 @@
 | `Backend::set_transaction_data` | new | `set_transaction_data( array<string, int\|float\|string\|bool> $data ): void` — merge vào trace context data của transaction đang mở; không có transaction thì không làm gì | no |
 | `Backend::discard_deferred` | new | `discard_deferred(): void` — bỏ transaction `deferred` và metric gắn cờ `deferred` | no |
 | `Backend::send_deferred` | new | `send_deferred(): void` — gửi metric `deferred` rồi từng transaction `deferred` (`hub->setSpan($tx)`, `with_redactor($known, fn() => $tx->finish($end))`, `hub->setSpan(null)`); chỉ `Monitor::flush_at_shutdown()` gọi | no |
-| `Backend::begin_send_budget` | new | `begin_send_budget( float $seconds ): void` | no |
+| `Backend::begin_send_budget` | new | `begin_send_budget( float $seconds ): void` (`INF` after the flush clears the budget; no new method) | no |
 | `Backend::has_pending` | modified | true khi còn log, metric hoặc transaction `deferred` | no |
 | `Backend::flush` | modified | gửi log rồi metric không `deferred`; KHÔNG gửi transaction `deferred` | no |
 | `MetricFactory::build` | new | `static build( string $type, string $name, float $value, string $unit, array $attrs, Redactor $redactor, MonitoringConfig $config, TraceId $trace_id, SpanId $span_id ): Metric`; ném `InvalidArgumentException` khi type/unit lạ; thêm vào `SdkBoundaryTest::ALLOWED` | no |

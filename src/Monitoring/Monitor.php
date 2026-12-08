@@ -595,6 +595,8 @@ final class Monitor {
 		self::guard( static fn( Backend $backend ) => $backend->begin_send_budget( self::SHUTDOWN_SEND_BUDGET ) );
 		self::guard( static fn( Backend $backend ) => $backend->flush() );
 		self::guard( static fn( Backend $backend ) => $backend->send_deferred() );
+		// An unbounded budget again, so a long-lived process keeps the normal timeouts.
+		self::guard( static fn( Backend $backend ) => $backend->begin_send_budget( INF ) );
 	}
 
 	/**

@@ -343,9 +343,9 @@ $this->assertSame( 1, $sink->request_count() );
 
 ### Hiệu năng, metric và request path
 
-- **`MetricAttributes`** lọc thuộc tính metric theo danh sách cho phép (khóa lạ bị bỏ; `error_code` và `endpoint` lạ thành `other`), nên metric không mang dữ liệu người dùng hay máy chủ. **`MetricBuffer`** gom metric đến khi flush; **`MetricFactory`** dựng envelope `trace_metric` bằng `Event::createMetrics()` rồi gửi qua `captureEvent()` (không dùng `\Sentry\trace_metrics()`).
+- **`MetricAttributes`** lọc thuộc tính metric theo danh sách cho phép (khóa lạ bị bỏ; giá trị lạ của `error_code`, `endpoint`, `status_class`, `hook` thành `other`), nên metric không mang dữ liệu người dùng hay máy chủ. **`MetricBuffer`** gom metric đến khi flush; **`MetricFactory`** dựng các đối tượng `Metric`; `SentryBackend` dựng envelope `trace_metric` bằng `Event::createMetrics()` rồi gửi qua `captureEvent()` (không dùng `\Sentry\trace_metrics()`). Cả bốn thuộc tính (`error_code`, `endpoint`, `status_class`, `hook`) lạ đều rơi về `other`.
 - **`SqlShape`** biến SQL đã prepare thành mẫu (số đứng riêng thành `%d`, mọi literal có dấu nháy làm cả mô tả bị lọc) để Rustrak gom shape và phát hiện N+1. `InvoiceRepository` bọc truy vấn qua `traced()`; truy vấn của WooCommerce không được trace.
-- **`SendBudget`** giới hạn tổng thời gian gửi lúc shutdown (khoảng 3 giây); hết ngân sách thì không gửi thêm và không mở circuit breaker của `WpHttpClient`.
+- **`SendBudget`** giới hạn tổng thời gian gửi lúc shutdown (khoảng 3 giây, được xóa sau khi gửi xong); hết ngân sách thì không gửi thêm và không mở circuit breaker của `WpHttpClient`.
 - **`RequestTracing`** quyết định lấy mẫu request checkout (Classic, Blocks) và lưu đơn bằng `request_sample_rate` / `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE`, độc lập với tỉ lệ của tác vụ nền. Request đã nằm trong transaction REST của plugin thì thành span con.
 - **`DeferredTransactions`** giữ transaction của request path (tối đa 10, giữ nguyên thời điểm kết thúc và trace header) để gửi sau khi đã đóng phản hồi; không có `fastcgi_finish_request`/`litespeed_finish_request` thì bỏ.
 - `SentrySink::metrics()` trả các item `trace_metric` đã parse cho test tích hợp.

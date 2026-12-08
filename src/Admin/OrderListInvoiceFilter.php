@@ -152,7 +152,7 @@ final class OrderListInvoiceFilter {
 
 				$statuses = self::selected_statuses();
 				if ( null !== $statuses ) {
-					RequestTracing::measure( 'pre_get_posts', static fn() => $query->set( self::QUERY_VAR, $statuses ) );
+					$query->set( self::QUERY_VAR, $statuses );
 				}
 			}
 		);

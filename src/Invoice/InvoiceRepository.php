@@ -567,13 +567,14 @@ final class InvoiceRepository {
 	}
 
 	/**
-	 * Runs $query in a `db.sql.query` span; with monitoring off nothing is built.
+	 * Runs $query in a `db.sql.query` span; with monitoring off or no open transaction nothing is built.
 	 *
 	 * @param \Closure $description Builds the value-free description.
 	 * @param callable $query       Runs the statement; called exactly once.
 	 */
 	private function query_span( \Closure $description, callable $query ): mixed {
-		if ( ! Monitor::is_active() ) {
+		// Spans only exist inside an open transaction; without one nothing is built and no SDK is loaded.
+		if ( ! Monitor::is_active() || ! Monitor::has_open_transaction() ) {
 			return $query();
 		}
 

@@ -11,6 +11,7 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Monitoring\Backend;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Settings;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
@@ -84,6 +85,26 @@ final class DatabaseSpanTest extends InvoiceWorkflowTestCase {
 		$reads  = array_column( $this->db_spans(), 'description' );
 		$this->assertCount( 8, $reads );
 		$this->assertSame( array( "SELECT * FROM {$prefix}einvoice_matbao_attempt WHERE invoice_id = %d ORDER BY id" ), array_values( array_unique( $reads ) ) );
+	}
+
+	/**
+	 * Monitoring on but no open transaction: the repository neither describes nor loads the SDK.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_read_without_open_transaction_loads_no_sdk(): void {
+		$this->enable_monitoring( 1.0 );
+		( new Settings() )->save_monitoring( true, 1.0, 0.0 );
+		Monitor::reset_for_tests();
+		$order_id   = 424242;
+		$repository = new InvoiceRepository();
+		$this->assertTrue( $repository->reserve( $order_id, 'WC' . $order_id, 'Nguyễn Văn A', InvoiceStatus::PENDING ) );
+
+		$found = $repository->find_by_order( $order_id );
+
+		$this->assertSame( $order_id, $found?->order_id );
+		$this->assertFalse( class_exists( 'Sentry\\ClientBuilder', false ) );
 	}
 
 	public function test_woocommerce_queries_not_traced(): void {

@@ -398,7 +398,7 @@ define( 'EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE', 0.1 );
 ### Tỉ lệ lấy mẫu và hằng wp-config
 
 - **Tỉ lệ lấy mẫu hiệu năng** áp dụng cho tác vụ nền (Action Scheduler) và REST của plugin.
-- **Tỉ lệ lấy mẫu checkout/lưu đơn** (mặc định `0.1`) áp dụng riêng cho request đặt hàng (Classic và Blocks) và lưu đơn trong wp-admin. Tỉ lệ `0` không nạp SDK trong các request này. Đặt tỉ lệ khác trên trang hoặc bằng hằng `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` (hằng thắng giá trị trên trang).
+- **Tỉ lệ lấy mẫu checkout/lưu đơn** (mặc định `0.1`) áp dụng riêng cho request đặt hàng (Classic và Blocks) và lưu đơn trong wp-admin. Tỉ lệ `0` không nạp SDK trong các callback checkout (Classic và Blocks); các hook khác (ví dụ lưu đơn trong wp-admin) vẫn tạo client khi giám sát bật, nhưng không gửi transaction ở tỉ lệ `0`. Đặt tỉ lệ khác trên trang hoặc bằng hằng `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` (hằng thắng giá trị trên trang).
 
 ### Dữ liệu được gửi và không gửi
 
