@@ -107,6 +107,7 @@ wp eval 'echo "WP " . get_bloginfo( "version" ) . ", PHP " . PHP_VERSION . ", Wo
 
 wp plugin deactivate einvoice-matbao
 # The monitoring constants stay until after the uninstall, so UninstallEntry has to resolve the backend without the main plugin file.
+# The debug.log check below only catches monitoring failures raised during the run or the uninstall.
 wp plugin uninstall einvoice-matbao
 wp config delete EINVOICE_MATBAO_SENTRY_DSN --type=constant
 wp config delete EINVOICE_MATBAO_SENTRY_ENABLED --type=constant

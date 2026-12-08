@@ -418,7 +418,7 @@ Cron monitor chỉ đúng khi tác vụ phục hồi chạy đúng 15 phút mộ
 
 ### Gỡ plugin trên multisite
 
-Khi gỡ plugin trên mạng multisite, uninstall chạy lần lượt trên mọi site nhưng chỉ dùng cấu hình giám sát (DSN, cờ bật) của site đang chạy uninstall. Lỗi ở site khác vẫn được gửi về project của site đó, không theo cấu hình riêng của từng site.
+Khi gỡ plugin trên mạng multisite, uninstall chạy lần lượt trên mọi site. Lỗi ở mọi site được gửi về project cấu hình ở site đang chạy gỡ cài đặt (thường là site chính), không theo cấu hình riêng của từng site.
 
 ### Gửi sau khi trả phản hồi
 
