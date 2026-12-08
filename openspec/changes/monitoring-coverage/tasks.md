@@ -2,12 +2,12 @@
 
 Blocked by: none
 
-- [ ] 1.1 Add `hook` and `route` to `Scrubber::TAG_ALLOWLIST`; test both tags kept and an unknown tag still dropped (`ScrubberTest`, `MonitorTest`)
-- [ ] 1.2 Extend `Backend`/`SentryBackend` with `add_breadcrumb`, `clear_breadcrumbs`, `has_pending`, and `capture_exception` level + fingerprint; set `max_breadcrumbs` 50; scrub breadcrumbs on add and again in `scrub_event`
-- [ ] 1.3 Add `Monitor::capture_message()`, `Monitor::breadcrumb()`, `Monitor::with_known_values()` (with `with_order_context()` delegating to it), `Monitor::warm_up()`, and the `$level`/`$fingerprint` parameters of `Monitor::capture_exception()`
-- [ ] 1.4 Make `Monitor::log()` also add a `log` breadcrumb with the mapped level
-- [ ] 1.5 Track the breadcrumb owner in a `BreadcrumbOwner` helper: clear on entering a different order context (a null owner adopts without clearing) and expose `Monitor::begin_unit()` for `ActionSchedulerTracing::on_begin()`; never clear on exit
-- [ ] 1.6 Tests: breadcrumb PII (known value, patterns, limit 50), isolation (two orders in one batch, action failure keeps breadcrumbs), disabled monitoring loads no SDK with breadcrumbs, `SdkBoundaryTest` still green
+- [x] 1.1 Add `hook` and `route` to `Scrubber::TAG_ALLOWLIST`; test both tags kept and an unknown tag still dropped (`ScrubberTest`, `MonitorTest`)
+- [x] 1.2 Extend `Backend`/`SentryBackend` with `add_breadcrumb`, `clear_breadcrumbs`, `has_pending`, and `capture_exception` level + fingerprint; set `max_breadcrumbs` 50; scrub breadcrumbs on add and again in `scrub_event`
+- [x] 1.3 Add `Monitor::capture_message()`, `Monitor::breadcrumb()`, `Monitor::with_known_values()` (with `with_order_context()` delegating to it), `Monitor::warm_up()`, and the `$level`/`$fingerprint` parameters of `Monitor::capture_exception()`
+- [x] 1.4 Make `Monitor::log()` also add a `log` breadcrumb with the mapped level
+- [x] 1.5 Track the breadcrumb owner in a `BreadcrumbOwner` helper: clear on entering a different order context (a null owner adopts without clearing) and expose `Monitor::begin_unit()` for `ActionSchedulerTracing::on_begin()`; never clear on exit
+- [x] 1.6 Tests: breadcrumb PII (known value, patterns, limit 50), isolation (two orders in one batch, action failure keeps breadcrumbs), disabled monitoring loads no SDK with breadcrumbs, `SdkBoundaryTest` still green
 
 ## 2. Flush after the response is closed
 
