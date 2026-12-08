@@ -8,6 +8,7 @@
 namespace LTTech\EinvoiceMatbao\Matbao;
 
 use LTTech\EinvoiceMatbao\Encryption;
+use LTTech\EinvoiceMatbao\Monitoring\MetricAttributes;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Monitoring\TransportErrorData;
 
@@ -330,12 +331,14 @@ final class MatbaoClient {
 
 		// The span and breadcrumb name the path only: no query string, body or headers.
 		$crumb_name = $method . ' ' . explode( '?', $path, 2 )[0];
+		$started    = hrtime( true );
 		$response   = Monitor::span(
 			'http.client',
 			$crumb_name,
 			fn() => wp_remote_request( $this->credentials->base_url() . $path, $args ),
 			static fn( $result ): array => self::span_data( $result )
 		);
+		self::record_duration( explode( '?', $path, 2 )[0], $response, $started );
 
 		if ( is_wp_error( $response ) ) {
 			self::breadcrumb( $crumb_name, array(), MatbaoError::KIND_TRANSPORT );
@@ -388,6 +391,26 @@ final class MatbaoClient {
 		}
 
 		Monitor::breadcrumb( 'matbao', $name, $data + array( 'error_kind' => $error_kind ), 'warning' );
+	}
+
+	/**
+	 * Records how long a Mat Bao request took, whether or not its span was sampled.
+	 *
+	 * @param string                         $endpoint Path without query.
+	 * @param array<string, mixed>|\WP_Error $response Response of wp_remote_request().
+	 * @param int                            $started  hrtime( true ) before the request.
+	 */
+	private static function record_duration( string $endpoint, $response, int $started ): void {
+		Monitor::metric(
+			'distribution',
+			'einvoice.matbao.request.duration',
+			( hrtime( true ) - $started ) / 1e6,
+			'millisecond',
+			array(
+				'endpoint'     => $endpoint,
+				'status_class' => MetricAttributes::status_class( is_wp_error( $response ) ? null : (int) wp_remote_retrieve_response_code( $response ) ),
+			)
+		);
 	}
 
 	/**

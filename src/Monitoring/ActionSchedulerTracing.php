@@ -9,6 +9,7 @@ namespace LTTech\EinvoiceMatbao\Monitoring;
 
 use ActionScheduler;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
+use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 
 /**
  * Opens a `queue.task` transaction named after the hook for every action of the plugin's group,
@@ -74,17 +75,64 @@ final class ActionSchedulerTracing {
 			$hook     = $action->get_hook();
 			$recovery = DraftInvoiceWorkflow::RECOVERY_ACTION === $hook;
 			$first    = $action->get_args()[0] ?? null;
+			$order_id = is_int( $first ) && $first > 0 ? $first : null;
 			Monitor::start_transaction( $hook, self::OP );
+			$this->record_queue_data( $action, $hook, $order_id );
 			$this->runs[ (int) $action_id ] = array(
 				'recovery' => $recovery,
 				'check_in' => $recovery ? Monitor::check_in( 'in_progress' ) : null,
 				'started'  => microtime( true ),
 				'hook'     => $hook,
-				'order_id' => is_int( $first ) && $first > 0 ? $first : null,
+				'order_id' => $order_id,
 			);
 		} catch ( \Throwable $failure ) {
 			InternalFailure::report( $failure );
 		}
+	}
+
+	/**
+	 * Adds queue latency and retry count to the transaction and records the latency metric.
+	 *
+	 * @param \ActionScheduler_Action $action   Action about to run.
+	 * @param string                  $hook     Its hook.
+	 * @param int|null                $order_id Order the action concerns.
+	 */
+	private function record_queue_data( \ActionScheduler_Action $action, string $hook, ?int $order_id ): void {
+		$latency = self::latency_ms( $action );
+		$data    = array( 'queue.latency_ms' => $latency );
+		if ( DraftInvoiceWorkflow::ACTION === $hook && null !== $order_id ) {
+			$retries = self::retry_count( $order_id );
+			if ( null !== $retries ) {
+				$data['queue.retry_count'] = $retries;
+			}
+		}
+
+		Monitor::set_transaction_data( $data );
+		Monitor::metric( 'distribution', 'einvoice.queue.latency', (float) $latency, 'millisecond', array( 'hook' => $hook ) );
+	}
+
+	/**
+	 * Milliseconds between the due date and now; 0 for a missing, null or future schedule.
+	 *
+	 * @param \ActionScheduler_Action $action Action about to run.
+	 */
+	private static function latency_ms( \ActionScheduler_Action $action ): int {
+		$schedule = $action->get_schedule();
+		$due      = $schedule instanceof \ActionScheduler_Abstract_Schedule ? $schedule->get_date()?->getTimestamp() : null;
+
+		return null === $due ? 0 : max( 0, (int) round( ( microtime( true ) - $due ) * 1000 ) );
+	}
+
+	/**
+	 * Tries used in the current retry cycle of the order's invoice, or null without an invoice.
+	 *
+	 * @param int $order_id Order ID.
+	 */
+	private static function retry_count( int $order_id ): ?int {
+		$repository = new InvoiceRepository();
+		$invoice    = $repository->find_by_order( $order_id );
+
+		return null === $invoice ? null : DraftInvoiceWorkflow::tries_in_cycle( $repository, $invoice );
 	}
 
 	/**

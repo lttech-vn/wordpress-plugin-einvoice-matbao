@@ -309,13 +309,7 @@ final class DraftInvoiceWorkflow {
 	 * @param int $order_id Order ID.
 	 */
 	private function claim_and_send( int $order_id ): void {
-		$invoice = $this->repository->find_by_order( $order_id );
-		if ( null === $invoice || ! $this->repository->claim( $invoice->id, InvoiceStatus::PENDING, InvoiceStatus::SENDING ) ) {
-			return;
-		}
-		// Read again now that the claim is won: another action may have stored the template or
-		// started a new retry cycle between the first read and the claim.
-		$invoice = $this->repository->find_by_order( $order_id );
+		$invoice = Monitor::span( 'function', 'invoice.claim', fn(): ?InvoiceRecord => $this->claim( $order_id ) );
 		if ( null === $invoice ) {
 			return;
 		}
@@ -336,6 +330,23 @@ final class DraftInvoiceWorkflow {
 			CaughtFailure::report( $failure, self::MONITORING_COMPONENT, 'draft send failed unexpectedly', $order_id );
 			self::record_error( $this->repository, $order_id, InvoiceErrorCode::UNEXPECTED, __( 'Lỗi không xác định khi gửi hóa đơn nháp; cần admin kiểm tra.', 'einvoice-matbao' ), null, InvoiceStatus::SENDING );
 		}
+	}
+
+	/**
+	 * Claims the pending invoice of an order.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return InvoiceRecord|null The claimed invoice; null when there is none to send.
+	 */
+	private function claim( int $order_id ): ?InvoiceRecord {
+		$invoice = $this->repository->find_by_order( $order_id );
+		if ( null === $invoice || ! $this->repository->claim( $invoice->id, InvoiceStatus::PENDING, InvoiceStatus::SENDING ) ) {
+			return null;
+		}
+
+		// Read again now that the claim is won: another action may have stored the template or
+		// started a new retry cycle between the first read and the claim.
+		return $this->repository->find_by_order( $order_id );
 	}
 
 	/**
@@ -385,8 +396,18 @@ final class DraftInvoiceWorkflow {
 	 * @param InvoiceRecord $invoice Invoice.
 	 */
 	private function tries( InvoiceRecord $invoice ): int {
+		return self::tries_in_cycle( $this->repository, $invoice );
+	}
+
+	/**
+	 * Tries used in the current retry cycle of an invoice (see tries()).
+	 *
+	 * @param InvoiceRepository $repository Invoice storage.
+	 * @param InvoiceRecord     $invoice    Invoice.
+	 */
+	public static function tries_in_cycle( InvoiceRepository $repository, InvoiceRecord $invoice ): int {
 		$tries = 0;
-		foreach ( $this->repository->attempts( $invoice->id ) as $attempt ) {
+		foreach ( $repository->attempts( $invoice->id ) as $attempt ) {
 			if ( (int) $attempt['id'] >= $invoice->retry_cycle_start && in_array( $attempt['outcome'], array( 'failed', 'lookup_failed', 'not_sent' ), true ) ) {
 				++$tries;
 			}
@@ -449,7 +470,7 @@ final class DraftInvoiceWorkflow {
 
 		$issued_on = new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Ho_Chi_Minh' ) );
 		try {
-			$payload = $this->builder->build( $order, $invoice->reference, $snapshot->payload_fields(), $template, $issued_on );
+			$payload = Monitor::span( 'function', 'invoice.build_payload', fn() => $this->builder->build( $order, $invoice->reference, $snapshot->payload_fields(), $template, $issued_on ) );
 		} catch ( InvoiceDataError $error ) {
 			self::record_data_error( $this->repository, $order_id, $error, null, InvoiceStatus::SENDING );
 			return;
@@ -712,6 +733,7 @@ final class DraftInvoiceWorkflow {
 			InvoiceStatus::SENDING
 		);
 
+		Monitor::metric( 'counter', 'einvoice.invoice.created', 1 );
 		$this->announce_draft_created( $invoice, $invoice_id );
 
 		if ( null !== $tax_mismatch ) {
@@ -924,6 +946,7 @@ final class DraftInvoiceWorkflow {
 	 * @param string|null       $from       Status this run holds the row in, for the status log only.
 	 */
 	private static function record_error( InvoiceRepository $repository, int $order_id, InvoiceErrorCode $code, string $reason, ?string $status = null, ?string $from = null ): void {
+		Monitor::metric( 'counter', 'einvoice.invoice.failed', 1, '', array( 'error_code' => $code->value ) );
 		$invoice = $repository->find_by_order( $order_id );
 		if ( null === $invoice ) {
 			return;
