@@ -16,6 +16,7 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\OrderChangeWatcher;
 use LTTech\EinvoiceMatbao\Lark\LarkWebhook;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
+use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
@@ -438,7 +439,7 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 		$payload = $crumbs[ array_search( 'invoice.workflow/payload', $labels, true ) ];
 		$this->assertSame( 1, $payload['data']['lines'] );
 		$matbao = $crumbs[ array_search( 'matbao/POST /api/invoice/create-invoice', $labels, true ) ];
-		$this->assertSame( 503, $matbao['data']['http_status'] );
+		$this->assertSame( 503, $matbao['data']['status'] );
 		$this->assertSame( 'http', $matbao['data']['error_kind'] );
 	}
 
@@ -479,23 +480,39 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 	}
 
 	public function test_breadcrumbs_carry_no_body_or_token(): void {
+		$lookup_code = 'LOOKUP-SECRET-7788';
 		$this->configure_matbao();
 		$this->enable_monitoring();
 		$this->http->respond_json( self::CREATE_ROUTE, 503, array( 'message' => 'busy' ) );
+		$this->http->respond_json( 'POST /api/invoice/download-invoice', 503, array( 'message' => 'busy' ) );
 		$this->complete_and_run( $this->new_order() );
+		$credentials = ( new CredentialStore() )->matbao();
+		$this->assertNotNull( $credentials );
+		$failure = null;
+		try {
+			( new MatbaoClient( $credentials ) )->download_invoice_pdf( 'invoice-id-secret', $lookup_code );
+		} catch ( MatbaoError $error ) {
+			$failure = $error;
+		}
+		$this->assertInstanceOf( MatbaoError::class, $failure, 'The failed request leaves a breadcrumb.' );
 		Monitor::capture_message( 'probe', 'info' );
 
 		$probe = array_values( array_filter( $this->sink->events(), static fn( array $e ): bool => 'probe' === ( $e['message'] ?? $e['logentry']['message'] ?? '' ) ) );
 		$this->assertCount( 1, $probe );
 		$crumbs = (array) $probe[0]['breadcrumbs']['values'];
-		$this->assertContains( 'matbao', array_column( $crumbs, 'category' ) );
-		$encoded = (string) wp_json_encode( $crumbs );
-		foreach ( array( 'Bearer', 'Authorization', 'fake-token-1', 'MTChieu', 'KHMSHDon', 'DSHHDVu', 'MaTraCuu', self::PASSWORD, self::USERNAME ) as $forbidden ) {
-			$this->assertStringNotContainsString( $forbidden, $encoded, $forbidden );
+		$matbao = array_values( array_filter( $crumbs, static fn( array $c ): bool => 'matbao' === $c['category'] ) );
+		$this->assertContains( 'POST /api/invoice/download-invoice', array_column( $matbao, 'message' ) );
+		foreach ( $matbao as $crumb ) {
+			$this->assertSame( array(), array_diff( array_keys( (array) $crumb['data'] ), array( 'status', 'api_code', 'error_kind' ) ) );
 		}
-		foreach ( $crumbs as $crumb ) {
-			if ( 'matbao' === $crumb['category'] ) {
-				$this->assertSame( array(), array_diff( array_keys( (array) $crumb['data'] ), array( 'http_status', 'api_code', 'error_kind' ) ) );
+
+		$sent      = $this->sent_invoices()[0];
+		$forbidden = array( 'Bearer', 'Authorization', 'fake-token-1', $lookup_code, 'invoice-id-secret', 'DSHHDVu', 'KHMSHDon', 'MTChieu', (string) $sent['MTChieu'], self::PASSWORD, self::USERNAME );
+		$bodies    = $this->sink->raw_bodies();
+		$this->assertNotEmpty( $bodies );
+		foreach ( $bodies as $body ) {
+			foreach ( $forbidden as $value ) {
+				$this->assertStringNotContainsString( $value, $body, $value );
 			}
 		}
 	}
