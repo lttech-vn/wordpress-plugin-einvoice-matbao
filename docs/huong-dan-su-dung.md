@@ -362,9 +362,12 @@ Tính năng này là tùy chọn, **mặc định tắt**. Khi bật, plugin g�
   - **Lỗi vòng đời:** cài hoặc nâng cấp bảng dữ liệu thất bại, hoặc thiếu bảng sau khi cài; lỗi khi gỡ plugin (gửi sau khi DSN đã bị xóa).
   - **Tải PDF của khách:** cùng một đơn và cùng một lý do thất bại 3 lần trong 24 giờ thì gửi một cảnh báo; lần thứ 4 trở đi trong cửa sổ không gửi thêm.
 - **Breadcrumb:** các bước ngay trước lỗi (gọi Mắt Bão, đổi trạng thái hóa đơn, các bước tạo nháp, lên lịch thử lại), tối đa 50 mục, đi kèm event lỗi của đúng đơn đó.
-- **Hiệu năng (performance):** thời gian tạo nháp, gọi API Mắt Bão và tác vụ nền.
+- **Hiệu năng (performance):** thời gian tạo nháp, gọi API Mắt Bão và tác vụ nền; span nội bộ của từng bước workflow; span truy vấn database của bảng hóa đơn và lần thử (mô tả là mẫu SQL, không có giá trị); độ trễ hàng đợi (`queue.latency_ms`) và số lần thử lại (`queue.retry_count`) trên transaction tạo nháp; transaction cho request checkout và lưu đơn (xem [Tỉ lệ lấy mẫu](#ti-lệ-lấy-mẫu-và-hằng-wp-config)).
+- **Metric:** `einvoice.invoice.created` (đếm nháp tạo xong), `einvoice.invoice.failed` (đếm hóa đơn lỗi, kèm mã lỗi), `einvoice.matbao.request.duration` (thời gian gọi Mắt Bão theo endpoint) và `einvoice.queue.latency` (độ trễ hàng đợi theo hook). Metric chỉ mang thuộc tính nằm trong danh sách cho phép, không có dữ liệu người mua.
 - **Log:** ví dụ mỗi lần đổi trạng thái hóa đơn.
-- **Cron monitor:** báo khi tác vụ phục hồi hóa đơn kẹt không chạy đúng lịch.
+- **Cron monitor:** báo khi tác vụ phục hồi hóa đơn kẹt không chạy đúng lịch (slug `einvoice-matbao-recovery-…`) và khi tác vụ đồng bộ trạng thái Mắt Bão không chạy hoặc lỗi (slug `einvoice-matbao-status-sync-…`). Lần tra cứu Mắt Bão lỗi tạm thời vẫn tính là lần chạy `ok`; chỉ lỗi không bắt được của tác vụ mới gửi check-in `error`.
+
+**Yêu cầu máy chủ:** Metrics và phát hiện N+1 cần **Rustrak từ v0.38.1** trở lên. Máy chủ Sentry cũ hơn hoặc không hỗ trợ metric chỉ bỏ qua metric, các phần còn lại vẫn hoạt động.
 
 ### Bật giám sát
 
@@ -378,17 +381,24 @@ DSN được lưu mã hóa bằng khóa `EINVOICE_MATBAO_ENCRYPTION_KEY`. Nếu 
 
 ### Cấu hình qua wp-config.php (tùy chọn)
 
-Hai hằng sau ghi đè giá trị trên trang cài đặt; khi có hằng, ô tương ứng trên trang chuyển sang chỉ đọc với nhãn "Đặt trong wp-config":
+Các hằng sau ghi đè giá trị trên trang cài đặt; khi có hằng, ô tương ứng trên trang chuyển sang chỉ đọc với nhãn "Đặt trong wp-config":
 
 ```php
 define( 'EINVOICE_MATBAO_SENTRY_DSN', 'https://<public_key>@<host>/<project_id>' );
 define( 'EINVOICE_MATBAO_SENTRY_ENABLED', true );
+define( 'EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE', 0.1 );
 ```
 
 - `EINVOICE_MATBAO_SENTRY_DSN` chỉ được dùng khi là DSN hợp lệ; DSN sai bị bỏ qua và trang cài đặt hiện cảnh báo.
 - **Đặt DSN trong hằng không tự bật giám sát.** Phải đặt `EINVOICE_MATBAO_SENTRY_ENABLED` là `true` hoặc bật công tắc trên trang.
 - `EINVOICE_MATBAO_SENTRY_ENABLED` đặt là `false` sẽ tắt giám sát, dù công tắc trên trang đang bật.
+- `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` là số từ 0 đến 1; giá trị ngoài khoảng bị bỏ qua và trang cài đặt hiện cảnh báo. Khi hằng hợp lệ, ô tỉ lệ checkout/lưu đơn chỉ đọc và lần lưu form không đổi giá trị này.
 - Giám sát cần extension PHP `mbstring`. Thiếu extension này thì giám sát tự tắt.
+
+### Tỉ lệ lấy mẫu và hằng wp-config
+
+- **Tỉ lệ lấy mẫu hiệu năng** áp dụng cho tác vụ nền (Action Scheduler) và REST của plugin.
+- **Tỉ lệ lấy mẫu checkout/lưu đơn** (mặc định `0.1`) áp dụng riêng cho request đặt hàng (Classic và Blocks) và lưu đơn trong wp-admin. Tỉ lệ `0` không nạp SDK trong các callback checkout (Classic và Blocks); các hook khác (ví dụ lưu đơn trong wp-admin) vẫn tạo client khi giám sát bật, nhưng không gửi transaction ở tỉ lệ `0`. Đặt tỉ lệ khác trên trang hoặc bằng hằng `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` (hằng thắng giá trị trên trang).
 
 ### Dữ liệu được gửi và không gửi
 
@@ -423,6 +433,8 @@ Khi gỡ plugin trên mạng multisite, uninstall chạy lần lượt trên m�
 ### Gửi sau khi trả phản hồi
 
 Trên PHP-FPM (`fastcgi_finish_request`) và LiteSpeed (`litespeed_finish_request`), khi còn dữ liệu chờ gửi, plugin đóng phản hồi cho khách trước rồi mới gửi lên Sentry ở cuối request. Môi trường không có hai hàm này gửi ngay cuối request, nên khách có thể chờ thêm tối đa vài giây khi Sentry chậm.
+
+**Máy chủ không có `fastcgi_finish_request` hoặc `litespeed_finish_request`** (ví dụ mod_php) **không gửi trace của request checkout và lưu đơn**: tránh làm khách chờ, plugin bỏ các transaction này thay vì gửi trước khi trả phản hồi. Lỗi (issue), metric và trace của tác vụ nền vẫn được gửi như bình thường. Thời gian gửi lúc kết thúc request bị giới hạn tổng cộng khoảng 3 giây.
 
 ### Khi máy chủ Sentry không hoạt động
 

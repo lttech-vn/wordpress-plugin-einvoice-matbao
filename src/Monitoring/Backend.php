@@ -44,9 +44,10 @@ interface Backend {
 	 *
 	 * @param string             $name  Transaction name.
 	 * @param string             $op    Operation, for example `queue.task`.
-	 * @param array<int, string> $known Known personal values to mask in the name and op.
+	 * @param array<int, string> $known    Known personal values to mask in the name and op.
+	 * @param bool               $deferred Sampled by the caller; closing it holds it until send_deferred().
 	 */
-	public function start_transaction( string $name, string $op, array $known ): void;
+	public function start_transaction( string $name, string $op, array $known, bool $deferred = false ): void;
 
 	/**
 	 * Closes the open transaction, if any, and sends it when sampled.
@@ -118,12 +119,48 @@ interface Backend {
 	public function clear_breadcrumbs(): void;
 
 	/**
-	 * Whether buffered logs are waiting for flush().
+	 * Buffers a trace metric; flush() sends it, or send_deferred() when recorded in a deferred transaction.
+	 *
+	 * @param string               $type  `counter` or `distribution`.
+	 * @param string               $name  Metric name.
+	 * @param float                $value Value.
+	 * @param string               $unit  SDK unit name, for example `millisecond`; empty for none.
+	 * @param array<string, mixed> $attrs Attributes; reduced to the closed MetricAttributes allowlist.
+	 * @param array<int, string>   $known Known personal values to mask.
+	 */
+	public function metric( string $type, string $name, float $value, string $unit, array $attrs, array $known ): void;
+
+	/**
+	 * Merges data into the trace context of the open transaction; without one it does nothing.
+	 *
+	 * @param array<string, int|float|string|bool> $data Trace data.
+	 */
+	public function set_transaction_data( array $data ): void;
+
+	/**
+	 * Drops deferred transactions and the metrics recorded inside them.
+	 */
+	public function discard_deferred(): void;
+
+	/**
+	 * Sends deferred metrics, then deferred transactions. Only the shutdown flush calls it.
+	 */
+	public function send_deferred(): void;
+
+	/**
+	 * Starts the time budget of the shutdown flush.
+	 *
+	 * @param float $seconds Budget in seconds.
+	 */
+	public function begin_send_budget( float $seconds ): void;
+
+	/**
+	 * Whether buffered logs, metrics or deferred transactions are waiting to be sent.
 	 */
 	public function has_pending(): bool;
 
 	/**
-	 * Sends buffered logs.
+	 * Sends buffered logs, then metrics that do not belong to a deferred transaction.
 	 */
 	public function flush(): void;
 }

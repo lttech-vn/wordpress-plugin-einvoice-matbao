@@ -26,8 +26,10 @@ use Sentry\State\Hub;
 use Sentry\State\Scope;
 use Sentry\Tracing\Span;
 use Sentry\Tracing\SpanContext;
+use Sentry\Tracing\SpanId;
 use Sentry\Tracing\SpanStatus;
 use Sentry\Tracing\DynamicSamplingContext;
+use Sentry\Tracing\TraceId;
 use Sentry\Tracing\Transaction;
 use Sentry\Tracing\TransactionContext;
 
@@ -110,6 +112,41 @@ final class SentryBackend implements Backend {
 	private ?Transaction $transaction = null;
 
 	/**
+	 * Whether the open transaction is held until send_deferred() instead of sent when it closes.
+	 *
+	 * @var bool
+	 */
+	private bool $transaction_deferred = false;
+
+	/**
+	 * Metrics waiting to be sent.
+	 *
+	 * @var MetricBuffer
+	 */
+	private MetricBuffer $metrics;
+
+	/**
+	 * Closed deferred transactions waiting for send_deferred().
+	 *
+	 * @var DeferredTransactions
+	 */
+	private DeferredTransactions $deferred;
+
+	/**
+	 * Total time allowed for sending at shutdown.
+	 *
+	 * @var SendBudget
+	 */
+	private SendBudget $budget;
+
+	/**
+	 * Known values of the buffered metrics, applied to the trace metadata of the metric envelope.
+	 *
+	 * @var list<string>
+	 */
+	private array $metric_known = array();
+
+	/**
 	 * Buffered logs, oldest first.
 	 *
 	 * @var list<Log>
@@ -144,21 +181,26 @@ final class SentryBackend implements Backend {
 	 * @param MonitoringConfig         $config   Active configuration.
 	 * @param Redactor                 $redactor Redactor applied to every payload.
 	 * @param HttpClientInterface|null $http     HTTP client; WpHttpClient by default.
+	 * @param SendBudget|null          $budget   Shutdown send budget; a new one by default.
 	 * @throws InvalidArgumentException When the configuration has no DSN.
 	 */
 	public function __construct(
 		private readonly MonitoringConfig $config,
 		private readonly Redactor $redactor,
-		?HttpClientInterface $http = null
+		?HttpClientInterface $http = null,
+		?SendBudget $budget = null
 	) {
 		if ( null === $config->dsn ) {
 			throw new InvalidArgumentException( 'Monitoring needs a DSN.' );
 		}
 
-		$this->active = $redactor;
-		$client       = ( new ClientBuilder( new Options( $this->options( $config->dsn, $http ?? new WpHttpClient() ) ) ) )->getClient();
-		$this->hub    = new Hub( $client );
-		$site         = $config->site;
+		$this->budget   = $budget ?? new SendBudget();
+		$this->active   = $redactor;
+		$this->metrics  = new MetricBuffer();
+		$this->deferred = new DeferredTransactions();
+		$client         = ( new ClientBuilder( new Options( $this->options( $config->dsn, $http ?? new WpHttpClient( null, $this->budget ) ) ) ) )->getClient();
+		$this->hub      = new Hub( $client );
+		$site           = $config->site;
 
 		$this->trace_redaction = new TraceRedaction(
 			array(
@@ -168,9 +210,9 @@ final class SentryBackend implements Backend {
 			)
 		);
 
-		// Log envelopes skip every before_send* callback, but their trace header (dynamic sampling
+		// Log and metric envelopes skip every before_send* callback, but their trace header (dynamic sampling
 		// context, with the open transaction's name) is set by the scope; this processor masks it.
-		$scrub_logs = fn( Event $event ): ?Event => EventType::logs() === $event->getType() ? $this->scrub_logs_event( $event ) : $event;
+		$scrub_logs = fn( Event $event ): ?Event => in_array( $event->getType(), array( EventType::logs(), EventType::metrics() ), true ) ? $this->scrub_logs_event( $event ) : $event;
 		$this->hub->configureScope(
 			static function ( Scope $scope ) use ( $site, $scrub_logs ): void {
 				$scope->setTag( 'site', $site );
@@ -219,9 +261,10 @@ final class SentryBackend implements Backend {
 	 *
 	 * @param string             $name  Transaction name.
 	 * @param string             $op    Operation.
-	 * @param array<int, string> $known Known personal values to mask.
+	 * @param array<int, string> $known    Known personal values to mask.
+	 * @param bool               $deferred Sampled by the caller; closing it holds it until send_deferred().
 	 */
-	public function start_transaction( string $name, string $op, array $known ): void {
+	public function start_transaction( string $name, string $op, array $known, bool $deferred = false ): void {
 		if ( null !== $this->transaction ) {
 			$this->finish_transaction( 'ok' );
 		}
@@ -230,7 +273,12 @@ final class SentryBackend implements Backend {
 		$redactor          = $this->redactor->with_known_values( $known );
 		$context           = TransactionContext::make()->setName( $redactor->text( $name ) );
 		$context->setOp( $redactor->text( $op ) );
-		$this->transaction = $this->hub->startTransaction( $context );
+		if ( $deferred ) {
+			// The plugin already decided to sample it; traces_sample_rate must not decide again.
+			$context->setSampled( true );
+		}
+		$this->transaction          = $this->hub->startTransaction( $context );
+		$this->transaction_deferred = $deferred;
 		$this->hub->setSpan( $this->transaction );
 	}
 
@@ -258,6 +306,12 @@ final class SentryBackend implements Backend {
 	 * @param SpanStatus $status Transaction status.
 	 */
 	private function close_transaction( SpanStatus $status ): void {
+		if ( null !== $this->transaction && $this->transaction_deferred ) {
+			$this->hold_transaction( $this->transaction, $status );
+
+			return;
+		}
+
 		// Logs first, while the transaction is still on the scope: their envelope header then
 		// carries the transaction's trace ID, matching the trace ID of each log item.
 		$this->flush();
@@ -276,6 +330,24 @@ final class SentryBackend implements Backend {
 		}
 
 		$this->trace_known = array();
+	}
+
+	/**
+	 * Closes a deferred transaction: it ends now but is only sent by send_deferred().
+	 *
+	 * @param Transaction $transaction Open deferred transaction.
+	 * @param SpanStatus  $status      Transaction status.
+	 */
+	private function hold_transaction( Transaction $transaction, SpanStatus $status ): void {
+		$transaction->setStatus( $status );
+		try {
+			$this->deferred->hold( $transaction, microtime( true ), $this->trace_known );
+		} finally {
+			$this->transaction          = null;
+			$this->transaction_deferred = false;
+			$this->trace_known          = array();
+			$this->hub->setSpan( null );
+		}
 	}
 
 	/**
@@ -298,7 +370,7 @@ final class SentryBackend implements Backend {
 		// Masked now: the transaction is sent later, possibly after the order context is gone.
 		$this->remember( $known );
 		$redactor = $this->redactor->with_known_values( $known );
-		$context  = SpanContext::make()->setOp( $redactor->text( $op ) )->setDescription( $redactor->text( $description ) );
+		$context  = SpanContext::make()->setOp( $redactor->text( $op ) )->setDescription( $redactor->text( self::description_of( $op, $description ) ) );
 		$span     = $parent->startChild( $context );
 		$this->hub->setSpan( $span );
 
@@ -350,6 +422,104 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
+	 * Buffers a trace metric, masked now so the order context still applies.
+	 *
+	 * @param string               $type  `counter` or `distribution`.
+	 * @param string               $name  Metric name.
+	 * @param float                $value Value.
+	 * @param string               $unit  SDK unit name; empty for none.
+	 * @param array<string, mixed> $attrs Attributes.
+	 * @param array<int, string>   $known Known personal values to mask.
+	 * @throws InvalidArgumentException For an unknown type or unit.
+	 */
+	public function metric( string $type, string $name, float $value, string $unit, array $attrs, array $known ): void {
+		$this->remember( $known );
+		$this->metric_known = self::union( $this->metric_known, $known );
+		$metric             = MetricFactory::build(
+			$type,
+			$name,
+			$value,
+			$unit,
+			$attrs,
+			$this->redactor->with_known_values( $known ),
+			$this->config,
+			new TraceId( $this->trace_id() ),
+			$this->span_id()
+		);
+
+		$this->metrics->add( $metric, null !== $this->transaction && $this->transaction_deferred );
+	}
+
+	/**
+	 * Merges data into the trace context of the open transaction.
+	 *
+	 * @param array<string, int|float|string|bool> $data Trace data.
+	 */
+	public function set_transaction_data( array $data ): void {
+		$this->transaction?->setData( $data );
+	}
+
+	/**
+	 * Drops deferred transactions and the metrics recorded inside them.
+	 */
+	public function discard_deferred(): void {
+		$this->deferred->clear();
+		$this->metrics->drop_deferred();
+	}
+
+	/**
+	 * Sends deferred metrics, then each deferred transaction with the end time it closed at.
+	 *
+	 * @throws \Throwable The first redaction failure; the other items are still sent.
+	 */
+	public function send_deferred(): void {
+		$first = null;
+		try {
+			$this->send_metrics( true );
+		} catch ( \Throwable $failure ) {
+			$first = $failure;
+		}
+
+		foreach ( $this->deferred->take() as $held ) {
+			try {
+				$this->send_held( $held['tx'], $held['end'], $held['known'] );
+			} catch ( \Throwable $failure ) {
+				$first ??= $failure;
+			}
+		}
+
+		if ( null !== $first ) {
+			throw $first;
+		}
+	}
+
+	/**
+	 * Starts the time budget of the shutdown flush.
+	 *
+	 * @param float $seconds Budget in seconds.
+	 */
+	public function begin_send_budget( float $seconds ): void {
+		$this->budget->begin( $seconds );
+	}
+
+	/**
+	 * Sends one held transaction while it is the hub's current span, so its envelope keeps its own
+	 * trace header, masked with the known values it collected.
+	 *
+	 * @param Transaction        $transaction Held transaction.
+	 * @param float              $end         Time it closed at.
+	 * @param array<int, string> $known       Known personal values of its trace.
+	 */
+	private function send_held( Transaction $transaction, float $end, array $known ): void {
+		$this->hub->setSpan( $transaction );
+		try {
+			$this->with_redactor( $known, static fn(): ?\Sentry\EventId => $transaction->finish( $end ) );
+		} finally {
+			$this->hub->setSpan( null );
+		}
+	}
+
+	/**
 	 * Sends a cron monitor check-in.
 	 *
 	 * @param string               $slug     Monitor slug.
@@ -395,16 +565,24 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
-	 * Whether buffered logs are waiting for flush().
+	 * Whether logs, metrics or deferred transactions are waiting to be sent.
 	 */
 	public function has_pending(): bool {
-		return array() !== $this->logs;
+		return array() !== $this->logs || ! $this->metrics->is_empty() || ! $this->deferred->is_empty();
+	}
+
+	/**
+	 * Sends buffered logs, then the metrics that do not belong to a deferred transaction.
+	 */
+	public function flush(): void {
+		$this->send_logs();
+		$this->send_metrics( false );
 	}
 
 	/**
 	 * Sends buffered logs through the plugin hub.
 	 */
-	public function flush(): void {
+	private function send_logs(): void {
 		if ( array() === $this->logs ) {
 			return;
 		}
@@ -414,6 +592,24 @@ final class SentryBackend implements Backend {
 		$this->logs      = array();
 		$this->log_known = array();
 		$this->with_redactor( $known, fn(): ?\Sentry\EventId => $this->hub->captureEvent( Event::createLogs()->setLogs( $logs ) ) );
+	}
+
+	/**
+	 * Sends the buffered metrics of one kind as one `trace_metric` envelope.
+	 *
+	 * @param bool $deferred Whether to send the metrics of deferred transactions.
+	 */
+	private function send_metrics( bool $deferred ): void {
+		$metrics = $this->metrics->take( $deferred );
+		$known   = $this->metric_known;
+		if ( $this->metrics->is_empty() ) {
+			$this->metric_known = array();
+		}
+		if ( array() === $metrics ) {
+			return;
+		}
+
+		$this->with_redactor( $known, fn(): ?\Sentry\EventId => $this->hub->captureEvent( Event::createMetrics()->setMetrics( $metrics ) ) );
 	}
 
 	/**
@@ -586,6 +782,16 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
+	 * Description of a span: a database span keeps only the shape of its statement.
+	 *
+	 * @param string $op          Span operation.
+	 * @param string $description Description as given.
+	 */
+	private static function description_of( string $op, string $description ): string {
+		return str_starts_with( $op, 'db' ) ? SqlShape::of( $description ) : $description;
+	}
+
+	/**
 	 * Masks span descriptions and data of a transaction.
 	 *
 	 * @param Event $event Transaction event.
@@ -594,7 +800,7 @@ final class SentryBackend implements Backend {
 		foreach ( $event->getSpans() as $span ) {
 			$description = $span->getDescription();
 			if ( null !== $description ) {
-				$span->setDescription( $this->active->text( $description ) );
+				$span->setDescription( $this->active->text( self::description_of( (string) $span->getOp(), $description ) ) );
 			}
 			$op = $span->getOp();
 			if ( null !== $op ) {
@@ -745,6 +951,25 @@ final class SentryBackend implements Backend {
 		);
 
 		return $trace_id;
+	}
+
+	/**
+	 * Span ID of the current span, or of the plugin scope's propagation context.
+	 */
+	private function span_id(): SpanId {
+		$span = $this->hub->getSpan();
+		if ( null !== $span ) {
+			return $span->getSpanId();
+		}
+
+		$span_id = null;
+		$this->hub->configureScope(
+			static function ( Scope $scope ) use ( &$span_id ): void {
+				$span_id = $scope->getPropagationContext()->getSpanId();
+			}
+		);
+
+		return $span_id ?? new SpanId( '0000000000000000' );
 	}
 
 	/**

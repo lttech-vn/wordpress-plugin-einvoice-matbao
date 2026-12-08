@@ -183,18 +183,34 @@ final class Settings {
 	}
 
 	/**
-	 * Saves the monitoring switch and sample rate. Callers validate the rate first.
-	 *
-	 * @param bool  $enabled Whether monitoring is on.
-	 * @param float $rate    Sample rate; clamped to [0, 1].
+	 * Sample rate in [0, 1] of the checkout and order save request path; 0.1 when unset or not numeric.
 	 */
-	public function save_monitoring( bool $enabled, float $rate ): void {
-		$this->update(
-			array(
-				'monitoring_enabled' => $enabled ? '1' : '',
-				'traces_sample_rate' => (string) min( 1.0, max( 0.0, $rate ) ),
-			)
+	public function request_sample_rate(): float {
+		$value = $this->all()['request_sample_rate'] ?? '0.1';
+		if ( ! is_string( $value ) || ! is_numeric( $value ) ) {
+			return 0.1;
+		}
+
+		return min( 1.0, max( 0.0, (float) $value ) );
+	}
+
+	/**
+	 * Saves the monitoring switch and sample rates. Callers validate the rates first.
+	 *
+	 * @param bool       $enabled      Whether monitoring is on.
+	 * @param float      $rate         Transaction sample rate; clamped to [0, 1].
+	 * @param float|null $request_rate Request path sample rate; null keeps the stored one.
+	 */
+	public function save_monitoring( bool $enabled, float $rate, ?float $request_rate = null ): void {
+		$values = array(
+			'monitoring_enabled' => $enabled ? '1' : '',
+			'traces_sample_rate' => (string) min( 1.0, max( 0.0, $rate ) ),
 		);
+		if ( null !== $request_rate ) {
+			$values['request_sample_rate'] = (string) min( 1.0, max( 0.0, $request_rate ) );
+		}
+
+		$this->update( $values );
 	}
 
 	/**

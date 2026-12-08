@@ -10,6 +10,7 @@ namespace LTTech\EinvoiceMatbao\Admin;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\Schema;
 use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\RequestTracing;
 use WP_Query;
 
 /**
@@ -85,11 +86,19 @@ final class OrderListInvoiceFilter {
 			'woocommerce_order_list_table_prepare_items_query_args',
 			static function () use ( $args ): array {
 				$statuses = self::selected_statuses();
-				if ( null !== $statuses ) {
-					$args[ self::QUERY_VAR ] = $statuses;
+				if ( null === $statuses ) {
+					return $args;
 				}
 
-				return $args;
+				// Only a filtered list is measured; every other list query passes through untouched.
+				return RequestTracing::measure(
+					'woocommerce_order_list_table_prepare_items_query_args',
+					static function () use ( $args, $statuses ): array {
+						$args[ self::QUERY_VAR ] = $statuses;
+
+						return $args;
+					}
+				);
 			}
 		);
 	}
@@ -113,12 +122,17 @@ final class OrderListInvoiceFilter {
 					return $clauses;
 				}
 
-				global $wpdb;
+				return RequestTracing::measure(
+					'woocommerce_orders_table_query_clauses',
+					static function () use ( $clauses, $statuses ): array {
+						global $wpdb;
 
-				// The HPOS orders table, as OrdersTableDataStore::get_orders_table_name() names it.
-				$clauses['where'] = '(' . ( $clauses['where'] ?? '1=1' ) . ') AND ' . self::exists_clause( $wpdb->prefix . 'wc_orders.id', $statuses );
+						// The HPOS orders table, as OrdersTableDataStore::get_orders_table_name() names it.
+						$clauses['where'] = '(' . ( $clauses['where'] ?? '1=1' ) . ') AND ' . self::exists_clause( $wpdb->prefix . 'wc_orders.id', $statuses );
 
-				return $clauses;
+						return $clauses;
+					}
+				);
 			}
 		);
 	}
@@ -159,9 +173,14 @@ final class OrderListInvoiceFilter {
 					return $where;
 				}
 
-				global $wpdb;
+				return RequestTracing::measure(
+					'posts_where',
+					static function () use ( $where, $statuses ): string {
+						global $wpdb;
 
-				return $where . ' AND ' . self::exists_clause( $wpdb->posts . '.ID', $statuses );
+						return $where . ' AND ' . self::exists_clause( $wpdb->posts . '.ID', $statuses );
+					}
+				);
 			}
 		);
 	}

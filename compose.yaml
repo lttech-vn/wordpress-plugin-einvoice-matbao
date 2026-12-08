@@ -54,6 +54,30 @@ services:
       timeout: 3s
       retries: 60
 
+
+  # Optional Sentry-compatible backend to check monitoring by hand and in scripts/rustrak-verify.sh.
+  # A plain `docker compose up` does not start it; use `--profile rustrak`. Dev-only credentials.
+  # Reachable from the wordpress service as http://rustrak:8080 and from the host on EINV_RUSTRAK_PORT.
+  rustrak:
+    profiles: ["rustrak"]
+    image: rustrak/rustrak-server:v0.38.1
+    ports:
+      - "127.0.0.1:${EINV_RUSTRAK_PORT:-18099}:8080"
+    environment:
+      SESSION_SECRET_KEY: 5d1f0c7e9a3b48d2a6e4c18f7b2093ad4c6e8f1a0b3d5e7f92a4c6b8d0e1f3a5
+      CREATE_SUPERUSER: dev@example.com:devpassword123
+      PUBLIC_URL: http://rustrak:8080
+      RUSTRAK_TELEMETRY: "off"
+      RUSTRAK_N_PLUS_ONE_MIN_DURATION_MS: "10"
+    volumes:
+      - rustrak:/data
+    healthcheck:
+      test: ["CMD", "/app/rustrak", "healthcheck"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
 volumes:
   db:
   wordpress:
+  rustrak:

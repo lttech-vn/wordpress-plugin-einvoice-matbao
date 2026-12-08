@@ -244,7 +244,7 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 		// Plugin actions are traced too, so the earlier draft run is its own transaction: take the alerts one.
 		$alerts = array_values( array_filter( $this->sink->transactions(), static fn( array $transaction ): bool => 'alerts' === $transaction['transaction'] ) );
 		$this->assertCount( 1, $alerts );
-		$spans = $alerts[0]['spans'];
+		$spans = array_values( array_filter( $alerts[0]['spans'], static fn( array $span ): bool => 'http.client' === $span['op'] ) );
 		$this->assertNotEmpty( $spans );
 		foreach ( $spans as $span ) {
 			$this->assertSame( 'POST lark-webhook', $span['description'] );

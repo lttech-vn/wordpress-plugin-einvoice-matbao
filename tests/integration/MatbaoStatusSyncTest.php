@@ -661,6 +661,20 @@ final class MatbaoStatusSyncTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( $alerts, did_action( DraftInvoiceWorkflow::NEEDS_ATTENTION_ACTION ) );
 	}
 
+	public function test_status_sync_lookup_503_still_ok(): void {
+		$this->sink = SentrySink::install( $this->http );
+		$this->enable_monitoring();
+		$this->draft();
+		$this->fail_lookups( 503, '{"message":"down"}' );
+		as_unschedule_all_actions( MatbaoStatusSync::ACTION, array(), DraftInvoiceWorkflow::GROUP );
+		$id = as_schedule_recurring_action( time() - 1, HOUR_IN_SECONDS, MatbaoStatusSync::ACTION, array(), DraftInvoiceWorkflow::GROUP );
+
+		\ActionScheduler::runner()->process_action( $id, 'einv-test' );
+
+		$this->assertCount( 1, $this->http->requests_to( self::LOOKUP_ROUTE ) );
+		$this->assertSame( array( 'in_progress', 'ok' ), array_column( $this->sink->check_ins(), 'status' ) );
+	}
+
 	public function test_lookup_timeout_stops_the_run(): void {
 		$a = $this->draft( array( 'template_series' => 'C26TAA' ) );
 		$b = $this->draft(

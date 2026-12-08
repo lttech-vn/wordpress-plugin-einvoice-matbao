@@ -15,7 +15,7 @@ if [ "$mode" = "demo" ] && [ "${EINV_DEMO_E2E:-}" != "1" ]; then
 	exit 1
 fi
 
-compose=(docker compose)
+read -r -a compose <<<"${EINV_COMPOSE:-docker compose}"
 wp() { "${compose[@]}" exec -T wordpress wp "$@" 2>/dev/null; }
 plugin=/var/www/html/wp-content/plugins/einvoice-matbao
 

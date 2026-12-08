@@ -56,6 +56,15 @@ add_filter(
 	static fn( $material ) => get_option( 'einv_e2e_no_key' ) ? '' : $material
 );
 
+/*
+ * Monitoring constants a test can "define" without touching wp-config.php: the option `einv_e2e_monitoring_constants`
+ * feeds the plugin's own `einvoice_matbao_monitoring_constants` filter (honoured only in local/development).
+ */
+add_filter(
+	'einvoice_matbao_monitoring_constants',
+	static fn( $constants ) => array_merge( (array) $constants, (array) get_option( 'einv_e2e_monitoring_constants', array() ) )
+);
+
 /**
  * Runs the due Action Scheduler actions of the plugin (and the rest of the queue).
  */
@@ -436,6 +445,16 @@ add_action(
 			'/monitoring/reset',
 			static function (): array {
 				( new \LTTech\EinvoiceMatbao\Settings() )->save_monitoring( false, 1.0 );
+				delete_option( 'einv_e2e_monitoring_constants' );
+				return array( 'ok' => true );
+			}
+		);
+
+		// Overrides monitoring constants as if wp-config.php defined them. Body: constants ({ NAME: value }); an empty object clears them.
+		$route(
+			'/monitoring/constants',
+			static function ( WP_REST_Request $request ): array {
+				update_option( 'einv_e2e_monitoring_constants', (array) $request->get_param( 'constants' ), false );
 				return array( 'ok' => true );
 			}
 		);

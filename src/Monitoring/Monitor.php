@@ -23,6 +23,11 @@ final class Monitor {
 	public const TEST_EVENT_MESSAGE = 'einvoice-matbao test event';
 
 	/**
+	 * Total seconds the shutdown flush may spend sending.
+	 */
+	private const SHUTDOWN_SEND_BUDGET = 3.0;
+
+	/**
 	 * Log levels whose breadcrumb level has a different name.
 	 */
 	private const BREADCRUMB_LEVELS = array(
@@ -31,17 +36,35 @@ final class Monitor {
 	);
 
 	/**
-	 * Recovery cron monitor schedule; see design D4.
+	 * Cron monitor schedules by job; see design D4 and D8.
 	 */
-	private const CHECK_IN_SCHEDULE = array(
-		'interval'                => 15,
-		'unit'                    => 'minute',
-		'checkin_margin'          => 15,
-		'max_runtime'             => 10,
-		'timezone'                => 'UTC',
-		'failure_issue_threshold' => 2,
-		'recovery_threshold'      => 1,
+	private const CHECK_IN_SCHEDULES = array(
+		MonitorSlug::RECOVERY    => array(
+			'interval'                => 15,
+			'unit'                    => 'minute',
+			'checkin_margin'          => 15,
+			'max_runtime'             => 10,
+			'timezone'                => 'UTC',
+			'failure_issue_threshold' => 2,
+			'recovery_threshold'      => 1,
+		),
+		MonitorSlug::STATUS_SYNC => array(
+			'interval'                => 1,
+			'unit'                    => 'hour',
+			'checkin_margin'          => 30,
+			'max_runtime'             => 20,
+			'timezone'                => 'UTC',
+			'failure_issue_threshold' => 2,
+			'recovery_threshold'      => 1,
+		),
 	);
+
+	/**
+	 * Host the cron monitor slugs derive from.
+	 *
+	 * @var string
+	 */
+	private static string $site = '';
 
 	/**
 	 * Backend of this request; null until resolved.
@@ -78,13 +101,6 @@ final class Monitor {
 	 * @var int
 	 */
 	private static int $transaction_depth = 0;
-
-	/**
-	 * Monitor slug of this site.
-	 *
-	 * @var string
-	 */
-	private static string $slug = '';
 
 	/**
 	 * Known personal values of the enclosing with_order_context() calls, innermost last; null
@@ -272,17 +288,55 @@ final class Monitor {
 	 * reported transaction and the matching finish_transaction() leaves it open.
 	 *
 	 * @param string $name Transaction name.
-	 * @param string $op   Operation, for example `queue.task`.
+	 * @param string $op       Operation, for example `queue.task`.
+	 * @param bool   $deferred Sampled by the caller; the transaction is held until the shutdown flush.
 	 */
-	public static function start_transaction( string $name, string $op ): void {
+	public static function start_transaction( string $name, string $op, bool $deferred = false ): void {
 		++self::$transaction_depth;
 		if ( self::$transaction_depth > 1 ) {
 			return;
 		}
 
 		self::capture(
-			static function ( Backend $backend ) use ( $name, $op ): void {
-				$backend->start_transaction( $name, $op, self::known_values() );
+			static function ( Backend $backend ) use ( $name, $op, $deferred ): void {
+				$backend->start_transaction( $name, $op, self::known_values(), $deferred );
+			}
+		);
+	}
+
+	/**
+	 * Whether a transaction is open (a start_transaction() without its finish); never touches the backend.
+	 */
+	public static function has_open_transaction(): bool {
+		return self::$transaction_depth > 0;
+	}
+
+	/**
+	 * Records a trace metric. Metrics are sent even when the transaction is not sampled.
+	 *
+	 * @param string               $type  `counter` or `distribution`.
+	 * @param string               $name  Metric name, for example `einvoice.invoice.created`.
+	 * @param float                $value Value.
+	 * @param string               $unit  SDK unit name, for example `millisecond`; empty for none.
+	 * @param array<string, mixed> $attrs Attributes; only the MetricAttributes allowlist is sent.
+	 */
+	public static function metric( string $type, string $name, float $value, string $unit = '', array $attrs = array() ): void {
+		self::capture(
+			static function ( Backend $backend ) use ( $type, $name, $value, $unit, $attrs ): void {
+				$backend->metric( $type, $name, $value, $unit, $attrs, self::known_values() );
+			}
+		);
+	}
+
+	/**
+	 * Merges data into the trace context of the open transaction.
+	 *
+	 * @param array<string, int|float|string|bool> $data Trace data.
+	 */
+	public static function set_transaction_data( array $data ): void {
+		self::capture(
+			static function ( Backend $backend ) use ( $data ): void {
+				$backend->set_transaction_data( $data );
 			}
 		);
 	}
@@ -367,15 +421,24 @@ final class Monitor {
 	}
 
 	/**
-	 * Sends a check-in for the recovery cron monitor of this site.
+	 * Sends a check-in for a cron monitor of this site.
 	 *
 	 * @param string      $status   `in_progress`, `ok` or `error`.
 	 * @param string|null $id       ID returned by the `in_progress` check-in.
 	 * @param float|null  $duration Run time in seconds.
+	 * @param string      $job      `MonitorSlug::RECOVERY` or `MonitorSlug::STATUS_SYNC`.
 	 * @return string|null Check-in ID.
 	 */
-	public static function check_in( string $status, ?string $id = null, ?float $duration = null ): ?string {
-		return self::capture( static fn( Backend $backend ): ?string => $backend->check_in( self::$slug, $status, $id, $duration, self::CHECK_IN_SCHEDULE ) );
+	public static function check_in( string $status, ?string $id = null, ?float $duration = null, string $job = MonitorSlug::RECOVERY ): ?string {
+		return self::capture(
+			static fn( Backend $backend ): ?string => $backend->check_in(
+				MonitorSlug::for_host( self::$site, $job ),
+				$status,
+				$id,
+				$duration,
+				self::CHECK_IN_SCHEDULES[ $job ]
+			)
+		);
 	}
 
 	/**
@@ -519,18 +582,29 @@ final class Monitor {
 			return;
 		}
 
-		// Separate guards: a failing finish must not skip the flush.
+		// Separate guards: a failing step must not skip the next one.
+		$closed  = null;
 		$pending = self::guard( static fn( Backend $backend ): bool => $backend->has_pending() );
 		if ( true === $pending ) {
-			self::guard( static fn() => self::finish_response() );
+			$closed = self::guard( static fn(): bool => self::finish_response() );
 		}
+		if ( true !== $closed ) {
+			// Response not confirmed closed (nothing pending, no finish function, or a failure): the visitor would wait for the trace, so drop it.
+			self::guard( static fn( Backend $backend ) => $backend->discard_deferred() );
+		}
+		self::guard( static fn( Backend $backend ) => $backend->begin_send_budget( self::SHUTDOWN_SEND_BUDGET ) );
 		self::guard( static fn( Backend $backend ) => $backend->flush() );
+		self::guard( static fn( Backend $backend ) => $backend->send_deferred() );
+		// An unbounded budget again, so a long-lived process keeps the normal timeouts.
+		self::guard( static fn( Backend $backend ) => $backend->begin_send_budget( INF ) );
 	}
 
 	/**
 	 * Closes the HTTP response so the visitor does not wait for the flush, when the SAPI allows it.
+	 *
+	 * @return bool True when a finish function ran without throwing.
 	 */
-	private static function finish_response(): void {
+	private static function finish_response(): bool {
 		$finish = self::$finish_request;
 		if ( null === $finish ) {
 			foreach ( array( 'fastcgi_finish_request', 'litespeed_finish_request' ) as $function ) {
@@ -540,9 +614,12 @@ final class Monitor {
 				}
 			}
 		}
-		if ( $finish instanceof \Closure ) {
-			$finish();
+		if ( ! $finish instanceof \Closure ) {
+			return false;
 		}
+		$finish();
+
+		return true;
 	}
 
 	/**
@@ -552,10 +629,14 @@ final class Monitor {
 	 * are kept, so the matching finish of an enclosing request is a no-op on the new backend.
 	 */
 	public static function reconfigure(): void {
+		if ( null !== self::$backend ) {
+			// Deferred transactions belong to the old server; pending metrics die with the backend.
+			self::guard( static fn( Backend $backend ) => $backend->discard_deferred() );
+		}
 		self::$backend  = null;
 		self::$resolved = false;
 		self::$active   = null;
-		self::$slug     = '';
+		self::$site     = '';
 		self::owner()->reset();
 	}
 
@@ -575,7 +656,7 @@ final class Monitor {
 		self::$transaction_depth = 0;
 		self::$order_contexts    = array();
 		self::$failure_details   = array();
-		self::$slug              = null === $b ? '' : MonitorSlug::for_host( MonitoringConfig::current()->site );
+		self::$site              = null === $b ? '' : MonitoringConfig::current()->site;
 		self::owner()->reset();
 	}
 
@@ -647,7 +728,7 @@ final class Monitor {
 				return null;
 			}
 
-			self::$slug    = MonitorSlug::for_host( $config->site );
+			self::$site    = $config->site;
 			self::$backend = new SentryBackend( $config, new Scrubber() );
 			add_action( 'shutdown', array( self::class, 'flush_at_shutdown' ), PHP_INT_MAX );
 		} catch ( \Throwable $failure ) {

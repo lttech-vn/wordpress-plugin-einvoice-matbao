@@ -47,12 +47,21 @@ final class WpHttpClient implements HttpClientInterface {
 	private bool $broken = false;
 
 	/**
+	 * Shutdown send budget, if any.
+	 *
+	 * @var SendBudget|null
+	 */
+	private ?SendBudget $budget;
+
+	/**
 	 * Creates the client.
 	 *
-	 * @param (callable(): int)|null $now Clock seam for tests; defaults to time().
+	 * @param (callable(): int)|null $now    Clock seam for tests; defaults to time().
+	 * @param SendBudget|null        $budget Total time allowed for sending; none by default.
 	 */
-	public function __construct( ?callable $now = null ) {
-		$this->now = $now ?? 'time';
+	public function __construct( ?callable $now = null, ?SendBudget $budget = null ) {
+		$this->now    = $now ?? 'time';
+		$this->budget = $budget;
 	}
 
 	/**
@@ -73,6 +82,11 @@ final class WpHttpClient implements HttpClientInterface {
 		}
 		if ( $this->broken || $this->backing_off() ) {
 			return new Response( 0, array(), 'einvoice_matbao_monitoring_backoff' );
+		}
+
+		// Running out of budget is not a server failure: no breaker, a later request may still send.
+		if ( $this->budget?->exhausted() ) {
+			return new Response( 0, array(), 'einvoice_matbao_monitoring_budget' );
 		}
 
 		$response = $this->post( $dsn->getEnvelopeApiEndpointUrl(), $body, $dsn->getPublicKey() );
@@ -161,10 +175,13 @@ final class WpHttpClient implements HttpClientInterface {
 	 * @return array<string, mixed>|WP_Error
 	 */
 	private function post( string $url, string $body, string $public_key ) {
+		$remaining     = $this->budget?->remaining();
+		$timeout       = null === $remaining ? self::TIMEOUT : min( self::TIMEOUT, $remaining );
+		$connect_limit = null === $remaining ? self::CONNECT_TIMEOUT : min( self::CONNECT_TIMEOUT, $remaining );
 		// WP_Http has no connect timeout argument; Requests reads it from its options.
-		$connect_timeout = static function ( &$request_url, &$headers, &$data, &$type, &$options ) use ( $url ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundBeforeLastUsed -- Requests passes every argument by reference.
+		$connect_timeout = static function ( &$request_url, &$headers, &$data, &$type, &$options ) use ( $url, $connect_limit ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundBeforeLastUsed -- Requests passes every argument by reference.
 			if ( $request_url === $url && is_array( $options ) ) {
-				$options['connect_timeout'] = self::CONNECT_TIMEOUT;
+				$options['connect_timeout'] = $connect_limit;
 			}
 		};
 		add_action( 'requests-requests.before_request', $connect_timeout, 10, 5 );
@@ -173,7 +190,7 @@ final class WpHttpClient implements HttpClientInterface {
 			return wp_remote_post(
 				$url,
 				array(
-					'timeout'     => self::TIMEOUT,
+					'timeout'     => $timeout,
 					'redirection' => 0,
 					'headers'     => array(
 						'Content-Type'  => self::ENVELOPE_CONTENT_TYPE,

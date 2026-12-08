@@ -557,7 +557,7 @@ final class MonitorTest extends WP_UnitTestCase {
 				return null;
 			}
 
-			public function start_transaction( string $name, string $op, array $known ): void {
+			public function start_transaction( string $name, string $op, array $known, bool $deferred = false ): void {
 			}
 
 			public function finish_transaction( string $status ): void {
@@ -587,6 +587,21 @@ final class MonitorTest extends WP_UnitTestCase {
 			public function clear_breadcrumbs(): void {
 			}
 
+			public function metric( string $type, string $name, float $value, string $unit, array $attrs, array $known ): void {
+			}
+
+			public function set_transaction_data( array $data ): void {
+			}
+
+			public function discard_deferred(): void {
+			}
+
+			public function send_deferred(): void {
+			}
+
+			public function begin_send_budget( float $seconds ): void {
+			}
+
 			public function has_pending(): bool {
 				return false;
 			}
@@ -609,7 +624,7 @@ final class MonitorTest extends WP_UnitTestCase {
 				throw new RuntimeException( 'backend down' );
 			}
 
-			public function start_transaction( string $name, string $op, array $known ): void {
+			public function start_transaction( string $name, string $op, array $known, bool $deferred = false ): void {
 				throw new RuntimeException( 'backend down' );
 			}
 
@@ -639,6 +654,21 @@ final class MonitorTest extends WP_UnitTestCase {
 
 			public function clear_breadcrumbs(): void {
 				throw new RuntimeException( 'backend down' );
+			}
+
+			public function metric( string $type, string $name, float $value, string $unit, array $attrs, array $known ): void {
+			}
+
+			public function set_transaction_data( array $data ): void {
+			}
+
+			public function discard_deferred(): void {
+			}
+
+			public function send_deferred(): void {
+			}
+
+			public function begin_send_budget( float $seconds ): void {
 			}
 
 			public function has_pending(): bool {

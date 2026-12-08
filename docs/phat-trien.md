@@ -341,6 +341,21 @@ $this->assertSame( 1, $sink->request_count() );
 - Test thay redactor bằng bản ném lỗi để chứng minh event bị bỏ (không gửi) khi chính bộ lọc lỗi.
 - `MonitoringOverrides::allowed()` quyết định khi nào filter override cấu hình (chỉ trong test suite hoặc môi trường `local`/`development`); hàm thuần này có test ma trận đầu vào.
 
+### Hiệu năng, metric và request path
+
+- **`MetricAttributes`** lọc thuộc tính metric theo danh sách cho phép (khóa lạ bị bỏ; giá trị lạ của `error_code`, `endpoint`, `status_class`, `hook` thành `other`), nên metric không mang dữ liệu người dùng hay máy chủ. **`MetricBuffer`** gom metric đến khi flush; **`MetricFactory`** dựng các đối tượng `Metric`; `SentryBackend` dựng envelope `trace_metric` bằng `Event::createMetrics()` rồi gửi qua `captureEvent()` (không dùng `\Sentry\trace_metrics()`). Cả bốn thuộc tính (`error_code`, `endpoint`, `status_class`, `hook`) lạ đều rơi về `other`.
+- **`SqlShape`** biến SQL đã prepare thành mẫu (số đứng riêng thành `%d`, mọi literal có dấu nháy làm cả mô tả bị lọc) để Rustrak gom shape và phát hiện N+1. `InvoiceRepository` bọc truy vấn qua `traced()`; truy vấn của WooCommerce không được trace.
+- **`SendBudget`** giới hạn tổng thời gian gửi lúc shutdown (khoảng 3 giây, được xóa sau khi gửi xong); hết ngân sách thì không gửi thêm và không mở circuit breaker của `WpHttpClient`.
+- **`RequestTracing`** quyết định lấy mẫu request checkout (Classic, Blocks) và lưu đơn bằng `request_sample_rate` / `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE`, độc lập với tỉ lệ của tác vụ nền. Request đã nằm trong transaction REST của plugin thì thành span con.
+- **`DeferredTransactions`** giữ transaction của request path (tối đa 10, giữ nguyên thời điểm kết thúc và trace header) để gửi sau khi đã đóng phản hồi; không có `fastcgi_finish_request`/`litespeed_finish_request` thì bỏ.
+- `SentrySink::metrics()` trả các item `trace_metric` đã parse cho test tích hợp.
+
+### Rustrak cho kiểm chứng thủ công
+
+`compose.yaml` có service `rustrak` (profile `rustrak`, image ghim `rustrak/rustrak-server:v0.38.1`, cổng `127.0.0.1:${EINV_RUSTRAK_PORT:-18099}`, `RUSTRAK_N_PLUS_ONE_MIN_DURATION_MS=10`), mặc định không chạy. `docker compose up -d` thường không khởi động nó; dùng `docker compose --profile rustrak up -d --wait rustrak` (admin dev `dev@example.com` / `devpassword123`, chỉ dành cho dev).
+
+`scripts/rustrak-verify.sh` chạy end to end: tạo project, đặt DSN và tỉ lệ request bằng hằng trong `wp-config.php` (xóa khi thoát), dùng Mắt Bão giả của `tests/e2e` để tạo hóa đơn, chạy recovery sweep với hơn 5 hóa đơn kẹt và đồng bộ trạng thái, rồi kiểm qua API Rustrak: bốn metric, issue N+1 trên `einvoice_matbao_attempt`, `queue.latency_ms` của transaction tạo nháp và check-in `ok` của monitor status sync. Script đổi mật khẩu admin và thêm hằng E2E vào site dev, nên chỉ chạy trên stack dev.
+
 ## Quy tắc tạo nháp và giới hạn đã biết
 
 - **Tiền nguyên VND:** dòng có net, tax hoặc total lẻ bị từ chối (`failed`), bất kể `price_num_decimals`. Fee và shipping 0 đồng bị bỏ khỏi hóa đơn; dòng sản phẩm miễn phí được gửi với `TSuat` theo bảng ánh xạ như mọi dòng khác (cần thuế suất đã lưu, xem trên).

@@ -33,6 +33,16 @@ final class LarkClient {
 	 * @throws LarkError When Lark does not accept the message.
 	 */
 	public function send_text( string $text ): void {
+		Monitor::span( 'function', 'lark.send', fn() => $this->post_text( $text ) );
+	}
+
+	/**
+	 * Posts the message and checks Lark's answer.
+	 *
+	 * @param string $text Message text.
+	 * @throws LarkError When Lark does not accept the message.
+	 */
+	private function post_text( string $text ): void {
 		$body = array(
 			'msg_type' => 'text',
 			'content'  => array( 'text' => $text ),

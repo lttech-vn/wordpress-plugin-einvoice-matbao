@@ -8,6 +8,7 @@
 namespace LTTech\EinvoiceMatbao\Matbao;
 
 use LTTech\EinvoiceMatbao\Encryption;
+use LTTech\EinvoiceMatbao\Monitoring\MetricAttributes;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Monitoring\TransportErrorData;
 
@@ -17,6 +18,23 @@ use LTTech\EinvoiceMatbao\Monitoring\TransportErrorData;
  * logged or included in error messages.
  */
 final class MatbaoClient {
+
+	public const ENDPOINT_LOGIN          = '/api/auth/login';
+	public const ENDPOINT_TEMPLATES      = '/api/invoice/templates';
+	public const ENDPOINT_CREATE_INVOICE = '/api/invoice/create-invoice';
+	public const ENDPOINT_DETAIL_BATCH   = '/api/invoice/invoice-detail-batch';
+	public const ENDPOINT_DOWNLOAD       = '/api/invoice/download-invoice';
+
+	/**
+	 * Every Mat Bao path the client calls (without query); the closed endpoint set of the request metric.
+	 */
+	public const ENDPOINTS = array(
+		self::ENDPOINT_LOGIN,
+		self::ENDPOINT_TEMPLATES,
+		self::ENDPOINT_CREATE_INVOICE,
+		self::ENDPOINT_DETAIL_BATCH,
+		self::ENDPOINT_DOWNLOAD,
+	);
 
 	private const TOKEN_TRANSIENT_PREFIX = 'einvoice_matbao_token_';
 
@@ -76,7 +94,7 @@ final class MatbaoClient {
 	 * @throws MatbaoError When the call fails.
 	 */
 	public function templates( int $year ): array {
-		$data = $this->authorized( 'GET', '/api/invoice/templates?year=' . $year );
+		$data = $this->authorized( 'GET', self::ENDPOINT_TEMPLATES . '?year=' . $year );
 
 		if ( ! is_array( $data ) ) {
 			throw new MatbaoError( MatbaoError::KIND_API, 'Unexpected templates response.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text, escaped where rendered (Admin\Fragment).
@@ -98,7 +116,7 @@ final class MatbaoClient {
 	public function create_invoice( array $invoice ): string {
 		// The demo answers an item rejection (e.g. 305) with envelope `success` false and `errorCode` 201;
 		// the item carries the real code, so the item list is read whatever the envelope says.
-		$data = $this->authorized( 'POST', '/api/invoice/create-invoice', array( $invoice ), true );
+		$data = $this->authorized( 'POST', self::ENDPOINT_CREATE_INVOICE, array( $invoice ), true );
 
 		$item = is_array( $data ) && is_array( $data[0] ?? null ) ? array_change_key_case( $data[0], CASE_LOWER ) : null;
 		if ( null === $item ) {
@@ -148,7 +166,7 @@ final class MatbaoClient {
 		try {
 			$data = $this->authorized(
 				'POST',
-				'/api/invoice/invoice-detail-batch',
+				self::ENDPOINT_DETAIL_BATCH,
 				array(
 					'loai'     => 1,
 					'mauSo'    => $form,
@@ -187,7 +205,7 @@ final class MatbaoClient {
 	public function download_invoice_pdf( string $invoice_id, string $lookup_code ): string {
 		$data = $this->authorized(
 			'POST',
-			'/api/invoice/download-invoice',
+			self::ENDPOINT_DOWNLOAD,
 			array(
 				'MaTraCuu' => $lookup_code,
 				'MaSoHDon' => $invoice_id,
@@ -262,7 +280,7 @@ final class MatbaoClient {
 
 		$data = $this->request(
 			'POST',
-			'/api/auth/login',
+			self::ENDPOINT_LOGIN,
 			array(
 				'MST'    => $this->credentials->mst,
 				'TDNhap' => $this->credentials->username,
@@ -313,12 +331,14 @@ final class MatbaoClient {
 
 		// The span and breadcrumb name the path only: no query string, body or headers.
 		$crumb_name = $method . ' ' . explode( '?', $path, 2 )[0];
+		$started    = hrtime( true );
 		$response   = Monitor::span(
 			'http.client',
 			$crumb_name,
 			fn() => wp_remote_request( $this->credentials->base_url() . $path, $args ),
 			static fn( $result ): array => self::span_data( $result )
 		);
+		self::record_duration( explode( '?', $path, 2 )[0], $response, $started );
 
 		if ( is_wp_error( $response ) ) {
 			self::breadcrumb( $crumb_name, array(), MatbaoError::KIND_TRANSPORT );
@@ -371,6 +391,26 @@ final class MatbaoClient {
 		}
 
 		Monitor::breadcrumb( 'matbao', $name, $data + array( 'error_kind' => $error_kind ), 'warning' );
+	}
+
+	/**
+	 * Records how long a Mat Bao request took, whether or not its span was sampled.
+	 *
+	 * @param string                         $endpoint Path without query.
+	 * @param array<string, mixed>|\WP_Error $response Response of wp_remote_request().
+	 * @param int                            $started  hrtime( true ) before the request.
+	 */
+	private static function record_duration( string $endpoint, $response, int $started ): void {
+		Monitor::metric(
+			'distribution',
+			'einvoice.matbao.request.duration',
+			( hrtime( true ) - $started ) / 1e6,
+			'millisecond',
+			array(
+				'endpoint'     => $endpoint,
+				'status_class' => MetricAttributes::status_class( is_wp_error( $response ) ? null : (int) wp_remote_retrieve_response_code( $response ) ),
+			)
+		);
 	}
 
 	/**

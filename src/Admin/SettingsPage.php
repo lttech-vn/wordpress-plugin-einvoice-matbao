@@ -361,6 +361,9 @@ final class SettingsPage {
 					<?php if ( $config->dsn_constant_invalid ) : ?>
 						<p class="<?php echo esc_attr( self::HELP ); ?> text-einv-error" role="alert"><?php echo esc_html( sprintf( /* translators: %s: constant name. */ __( 'Hằng %s không hợp lệ nên đang dùng DSN trong trang này.', 'einvoice-matbao' ), MonitoringConfig::DSN_CONSTANT ) ); ?></p>
 					<?php endif; ?>
+					<?php if ( $config->request_rate_constant_invalid ) : ?>
+						<p class="<?php echo esc_attr( self::HELP ); ?> text-einv-error" role="alert"><?php echo esc_html( sprintf( /* translators: %s: constant name. */ __( 'Hằng %s không hợp lệ nên đang dùng tỉ lệ trong trang này.', 'einvoice-matbao' ), MonitoringConfig::REQUEST_SAMPLE_RATE_CONSTANT ) ); ?></p>
+					<?php endif; ?>
 					<?php if ( $config->stored_dsn_unreadable ) : ?>
 						<p class="<?php echo esc_attr( self::HELP ); ?> text-einv-error" role="alert"><?php esc_html_e( 'DSN đã lưu không đọc được (khóa mã hóa đã đổi?). Hãy nhập lại.', 'einvoice-matbao' ); ?></p>
 					<?php endif; ?>
@@ -384,6 +387,12 @@ final class SettingsPage {
 						<div>
 							<label class="<?php echo esc_attr( self::LABEL ); ?>" for="einv-sentry-rate"><?php esc_html_e( 'Tỉ lệ lấy mẫu hiệu năng (0 đến 1)', 'einvoice-matbao' ); ?></label>
 							<input id="einv-sentry-rate" name="traces_sample_rate" type="number" min="0" max="1" step="any" class="<?php echo esc_attr( self::FIELD ); ?>" value="<?php echo esc_attr( (string) $settings->traces_sample_rate() ); ?>" />
+						</div>
+						<div>
+							<label class="<?php echo esc_attr( self::LABEL ); ?>" for="einv-sentry-request-rate"><?php esc_html_e( 'Tỉ lệ lấy mẫu checkout/lưu đơn', 'einvoice-matbao' ); ?></label>
+							<input id="einv-sentry-request-rate" name="request_sample_rate" type="number" min="0" max="1" step="any" class="<?php echo esc_attr( self::FIELD ); ?>" value="<?php echo esc_attr( (string) $config->request_sample_rate ); ?>" <?php echo $config->request_rate_from_constant ? 'readonly' : ''; ?> />
+							<?php echo $config->request_rate_from_constant ? $locked : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above. ?>
+							<p class="<?php echo esc_attr( self::HELP ); ?>"><?php esc_html_e( 'Từ 0 đến 1. Dữ liệu này chỉ được gửi trên máy chủ hỗ trợ đóng response sớm (PHP-FPM, LiteSpeed).', 'einvoice-matbao' ); ?></p>
 						</div>
 						<div class="flex flex-wrap gap-2">
 							<button type="submit" class="<?php echo esc_attr( self::BUTTON ); ?>"><?php esc_html_e( 'Lưu cấu hình', 'einvoice-matbao' ); ?></button>
