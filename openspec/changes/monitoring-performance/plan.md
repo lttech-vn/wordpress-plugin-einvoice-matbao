@@ -165,13 +165,14 @@
 **Blocked by:** Task 1, Task 3 (cùng sửa `ActionSchedulerTracing::on_begin`)
 
 **Files:**
-- Modify: `src/Monitoring/MonitorSlug.php`, `src/Monitoring/Monitor.php` (`check_in`, lịch), `src/Monitoring/ActionSchedulerTracing.php` (chỉ nhánh check-in trong `on_begin`/`close`), `tests/integration/Monitoring/MonitorSlugTest.php`, `tests/integration/Monitoring/RecoveryMonitorTest.php`
+- Modify: `src/Monitoring/MonitorSlug.php`, `src/Monitoring/Monitor.php` (`check_in`, lịch), `src/Monitoring/ActionSchedulerTracing.php` (chỉ nhánh check-in trong `on_begin`/`close`), `tests/integration/Monitoring/MonitorSlugTest.php`, `tests/integration/Monitoring/RecoveryMonitorTest.php`, `tests/integration/MatbaoStatusSyncTest.php`
 
 **Interfaces:**
 - Consumes: không gì mới ngoài `Backend` của Task 1.
 - Produces: `MonitorSlug::RECOVERY`, `MonitorSlug::STATUS_SYNC`, `Monitor::check_in( …, string $job )`.
 
 - [ ] **Step 1:** `MonitorSlugTest`: `test_status_sync_slug` (`shop.example.vn` → `einvoice-matbao-status-sync-shop-example-` + `substr( sha1( 'shop.example.vn' ), 0, 8 )`), `test_status_sync_long_host_within_50`, `test_recovery_slug_unchanged` (các test hiện có giữ nguyên). `RecoveryMonitorTest`: `test_status_sync_run_checks_in` (`in_progress` có `monitor_config.schedule` interval 1 `hour`, rồi `ok` có `duration`), `test_status_sync_failure_checks_in_error`, `test_status_sync_lookup_503_still_ok`, `test_status_sync_retry_action_has_no_check_in` (`StatusSyncBackoff::RETRY_ACTION`).
+  - Lệch plan: `test_status_sync_lookup_503_still_ok` nằm ở `MatbaoStatusSyncTest` thay vì `RecoveryMonitorTest`, vì cần helper `draft()` và `fail_lookups()` (private) của file đó.
 - [ ] **Step 2:** Chạy → FAIL.
 - [ ] **Step 3:** `MonitorSlug::for_host( $host, $job )`: prefix `'einvoice-matbao-' . $job . '-'`, độ dài host = `HOST_LENGTHS[ $job ]` (recovery 16, status-sync 12). `Monitor`: `CHECK_IN_SCHEDULES` keyed by job (recovery giữ nguyên; status-sync `interval 1`, `unit hour`, `checkin_margin 30`, `max_runtime 20`, `failure_issue_threshold 2`, `recovery_threshold 1`, `timezone UTC`), slug tính theo job. `ActionSchedulerTracing`: `$runs[...]['job']` = `MonitorSlug::RECOVERY` cho `RECOVERY_ACTION`, `MonitorSlug::STATUS_SYNC` cho `MatbaoStatusSync::ACTION`, null cho hook khác.
 - [ ] **Step 4:** Chạy `--filter 'MonitorSlugTest|RecoveryMonitorTest|MatbaoStatusSyncTest'` → PASS.
@@ -323,7 +324,7 @@
 **Status sync cron monitor**
 - Sync runs → `RecoveryMonitorTest::test_status_sync_run_checks_in`, `MonitorSlugTest::test_status_sync_slug`
 - Sync fails → `RecoveryMonitorTest::test_status_sync_failure_checks_in_error`
-- Lookup errors still ok → `RecoveryMonitorTest::test_status_sync_lookup_503_still_ok`
+- Lookup errors still ok → `MatbaoStatusSyncTest::test_status_sync_lookup_503_still_ok`
 - Sync retry action has no check-in → `RecoveryMonitorTest::test_status_sync_retry_action_has_no_check_in`
 - Status sync slug length → `MonitorSlugTest::test_status_sync_long_host_within_50`
 
