@@ -11,6 +11,9 @@ use ActionScheduler;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Monitoring\CaughtFailure;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\MonitoringConfig;
+use LTTech\EinvoiceMatbao\Monitoring\Redactor;
+use LTTech\EinvoiceMatbao\Monitoring\SentryBackend;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
@@ -273,5 +276,48 @@ final class BreadcrumbTest extends WP_UnitTestCase {
 
 		$this->assertSame( 1, $calls );
 		$this->assertSame( 0, $this->sink->request_count() );
+	}
+
+	public function test_breadcrumb_scrub_failure_is_reported_and_caller_unaffected(): void {
+		$redactor = new class() implements Redactor {
+			/**
+			 * Number of with_known_values() calls; the second one is the before_breadcrumb pass.
+			 *
+			 * @var int
+			 */
+			private int $calls = 0;
+
+			public function text( string $s ): string {
+				if ( $this->calls >= 2 ) {
+					throw new RuntimeException( 'redactor down' );
+				}
+
+				return $s;
+			}
+
+			public function value( mixed $v ): mixed {
+				return $v;
+			}
+
+			public function tags( array $tags ): array {
+				return $tags;
+			}
+
+			public function with_known_values( array $values ): static { // phpcs:ignore Universal.CodeAnalysis.StaticInFinalClass.ReturnType -- Redactor declares `static`.
+				++$this->calls;
+
+				return $this;
+			}
+		};
+		Monitor::reset_for_tests( new SentryBackend( MonitoringConfig::current(), $redactor ) );
+
+		$written = self::error_log_of(
+			static function (): void {
+				Monitor::breadcrumb( 'test', 'm' );
+			}
+		);
+
+		$this->assertStringContainsString( 'RuntimeException', $written );
+		$this->assertSame( 7, Monitor::with_known_values( static fn(): array => array(), static fn(): int => 7 ) );
 	}
 }

@@ -185,8 +185,8 @@ final class SentryBackend implements Backend {
 	 * @param \Throwable                          $e     Exception to report.
 	 * @param array<string, mixed>                $tags  Event tags.
 	 * @param array<int, string>                  $known Known personal values to mask.
-	 * @param array<string, array<string, mixed>> $contexts Context blocks by name.
-	 * @param string                              $level    Sentry severity.
+	 * @param array<string, array<string, mixed>> $contexts    Context blocks by name.
+	 * @param string                              $level       Sentry severity.
 	 * @param array<int, string>                  $fingerprint Grouping fingerprint.
 	 */
 	public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string {
@@ -380,9 +380,11 @@ final class SentryBackend implements Backend {
 	 * @param array<int, string>   $known    Known personal values to mask.
 	 */
 	public function add_breadcrumb( string $category, string $message, array $data, string $level, array $known ): void {
-		$redactor = $this->redactor->with_known_values( $known );
-		$masked   = LogAttributes::normalize( $data, $redactor );
-		$this->hub->addBreadcrumb( new Breadcrumb( $level, Breadcrumb::TYPE_DEFAULT, $category, $redactor->text( $message ), $masked ) );
+		$redactor   = $this->redactor->with_known_values( $known );
+		$masked     = LogAttributes::normalize( $data, $redactor );
+		$breadcrumb = new Breadcrumb( $level, Breadcrumb::TYPE_DEFAULT, $category, $redactor->text( $message ), $masked );
+		// Through with_redactor() so a before_breadcrumb failure is rethrown to Monitor, not swallowed.
+		$this->with_redactor( $known, fn(): bool => $this->hub->addBreadcrumb( $breadcrumb ) );
 	}
 
 	/**

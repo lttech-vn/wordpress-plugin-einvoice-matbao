@@ -16,10 +16,10 @@ interface Backend {
 	/**
 	 * Reports an exception as an issue.
 	 *
-	 * @param \Throwable                          $e     Exception to report.
-	 * @param array<string, mixed>                $tags  Event tags (filtered by the allowlist).
-	 * @param array<int, string>                  $known Known personal values to mask in this event.
-	 * @param array<string, array<string, mixed>> $contexts Context blocks by name.
+	 * @param \Throwable                          $e           Exception to report.
+	 * @param array<string, mixed>                $tags        Event tags (filtered by the allowlist).
+	 * @param array<int, string>                  $known       Known personal values to mask in this event.
+	 * @param array<string, array<string, mixed>> $contexts    Context blocks by name.
 	 * @param string                              $level       Sentry severity (`debug`, `info`, `warning`, `error`, `fatal`).
 	 * @param array<int, string>                  $fingerprint Grouping fingerprint; empty for the default grouping.
 	 * @return string|null Event ID, or null when nothing was sent.

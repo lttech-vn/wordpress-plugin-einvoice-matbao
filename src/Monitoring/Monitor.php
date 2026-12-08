@@ -180,6 +180,7 @@ final class Monitor {
 	 * Resolves the backend now when monitoring is active (never loads the SDK otherwise).
 	 */
 	public static function warm_up(): void {
+		// guard() resolves the backend; has_pending() is a cheap call that gives it something to run.
 		self::guard( static fn( Backend $backend ): bool => $backend->has_pending() );
 	}
 
