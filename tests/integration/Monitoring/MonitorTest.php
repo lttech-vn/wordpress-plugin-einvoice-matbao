@@ -80,6 +80,9 @@ final class MonitorTest extends WP_UnitTestCase {
 		Monitor::finish_transaction();
 		$this->assertNull( Monitor::check_in( 'ok' ) );
 		Monitor::flush();
+		Monitor::breadcrumb( 'test', 'm' );
+		$this->assertSame( 5, Monitor::with_known_values( static fn(): array => array( 'v' ), static fn(): int => 5 ) );
+		Monitor::warm_up();
 
 		$this->assertSame( array(), $this->http->raw_requests() );
 		$this->assertFalse( class_exists( 'Sentry\\ClientBuilder', false ) );
@@ -546,7 +549,7 @@ final class MonitorTest extends WP_UnitTestCase {
 	 */
 	private static function backend_failing_after_span_callable(): Backend {
 		return new class() implements Backend {
-			public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts ): ?string {
+			public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string {
 				return null;
 			}
 
@@ -578,6 +581,16 @@ final class MonitorTest extends WP_UnitTestCase {
 				return null;
 			}
 
+			public function add_breadcrumb( string $category, string $message, array $data, string $level, array $known ): void {
+			}
+
+			public function clear_breadcrumbs(): void {
+			}
+
+			public function has_pending(): bool {
+				return false;
+			}
+
 			public function flush(): void {
 			}
 		};
@@ -588,7 +601,7 @@ final class MonitorTest extends WP_UnitTestCase {
 	 */
 	private static function throwing_backend(): Backend {
 		return new class() implements Backend {
-			public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts ): ?string {
+			public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string {
 				throw new RuntimeException( 'backend down' );
 			}
 
@@ -617,6 +630,18 @@ final class MonitorTest extends WP_UnitTestCase {
 			}
 
 			public function check_in( string $slug, string $status, ?string $id, ?float $duration, array $schedule ): ?string {
+				throw new RuntimeException( 'backend down' );
+			}
+
+			public function add_breadcrumb( string $category, string $message, array $data, string $level, array $known ): void {
+				throw new RuntimeException( 'backend down' );
+			}
+
+			public function clear_breadcrumbs(): void {
+				throw new RuntimeException( 'backend down' );
+			}
+
+			public function has_pending(): bool {
 				throw new RuntimeException( 'backend down' );
 			}
 

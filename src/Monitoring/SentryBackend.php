@@ -186,9 +186,13 @@ final class SentryBackend implements Backend {
 	 * @param array<string, mixed>                $tags  Event tags.
 	 * @param array<int, string>                  $known Known personal values to mask.
 	 * @param array<string, array<string, mixed>> $contexts Context blocks by name.
+	 * @param string                              $level    Sentry severity.
+	 * @param array<int, string>                  $fingerprint Grouping fingerprint.
 	 */
-	public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts ): ?string {
-		return $this->capture( $tags, array(), $known, $contexts, fn(): ?\Sentry\EventId => $this->hub->captureException( $e ) );
+	public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string {
+		$severity = new Severity( $level );
+
+		return $this->capture( $tags, $fingerprint, $known, $contexts, fn(): ?\Sentry\EventId => $this->hub->captureException( $e ), $severity );
 	}
 
 	/**
@@ -367,6 +371,35 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
+	 * Records a breadcrumb masked now with the known values of the call.
+	 *
+	 * @param string               $category Category.
+	 * @param string               $message  Message.
+	 * @param array<string, mixed> $data     Metadata.
+	 * @param string               $level    Breadcrumb level.
+	 * @param array<int, string>   $known    Known personal values to mask.
+	 */
+	public function add_breadcrumb( string $category, string $message, array $data, string $level, array $known ): void {
+		$redactor = $this->redactor->with_known_values( $known );
+		$masked   = LogAttributes::normalize( $data, $redactor );
+		$this->hub->addBreadcrumb( new Breadcrumb( $level, Breadcrumb::TYPE_DEFAULT, $category, $redactor->text( $message ), $masked ) );
+	}
+
+	/**
+	 * Drops every recorded breadcrumb.
+	 */
+	public function clear_breadcrumbs(): void {
+		$this->hub->configureScope( static fn( Scope $scope ): Scope => $scope->clearBreadcrumbs() );
+	}
+
+	/**
+	 * Whether buffered logs are waiting for flush().
+	 */
+	public function has_pending(): bool {
+		return array() !== $this->logs;
+	}
+
+	/**
 	 * Sends buffered logs through the plugin hub.
 	 */
 	public function flush(): void {
@@ -406,6 +439,7 @@ final class SentryBackend implements Backend {
 			'before_send_check_in'    => fn( Event $event ): ?Event => $this->scrub_event( $event ),
 			'before_send_log'         => fn( Log $log ): ?Log => $this->scrub_log( $log ),
 			'before_breadcrumb'       => fn( Breadcrumb $breadcrumb ): ?Breadcrumb => $this->scrub_breadcrumb( $breadcrumb ),
+			'max_breadcrumbs'         => 50,
 		);
 	}
 
@@ -417,12 +451,16 @@ final class SentryBackend implements Backend {
 	 * @param array<int, string>                  $known       Known personal values.
 	 * @param array<string, array<string, mixed>> $contexts Context blocks by name.
 	 * @param callable(): ?\Sentry\EventId        $send        Capture call on the hub.
+	 * @param Severity|null                       $level       Event severity; the SDK default when null.
 	 */
-	private function capture( array $tags, array $fingerprint, array $known, array $contexts, callable $send ): ?string {
+	private function capture( array $tags, array $fingerprint, array $known, array $contexts, callable $send, ?Severity $level = null ): ?string {
 		$event_id = $this->with_redactor(
 			$known,
 			fn(): ?\Sentry\EventId => $this->hub->withScope(
-				static function ( Scope $scope ) use ( $tags, $fingerprint, $contexts, $send ): ?\Sentry\EventId {
+				static function ( Scope $scope ) use ( $tags, $fingerprint, $contexts, $send, $level ): ?\Sentry\EventId {
+					if ( null !== $level ) {
+						$scope->setLevel( $level );
+					}
 					$scope->setTags( array_map( 'strval', array_filter( $tags, 'is_scalar' ) ) );
 					foreach ( $contexts as $name => $context ) {
 						$scope->setContext( (string) $name, $context );
@@ -492,6 +530,7 @@ final class SentryBackend implements Backend {
 			$event->setExtra( (array) $this->active->value( $event->getExtra() ) );
 			$this->scrub_message( $event );
 			$this->scrub_exceptions( $event );
+			$this->scrub_breadcrumbs( $event );
 			$this->scrub_spans( $event );
 			$this->scrub_trace_metadata( $event );
 
@@ -533,6 +572,15 @@ final class SentryBackend implements Backend {
 			self::drop_frame_vars( $exception->getStacktrace() );
 		}
 		self::drop_frame_vars( $event->getStacktrace() );
+	}
+
+	/**
+	 * Masks the breadcrumbs of an event again with the event's own known values.
+	 *
+	 * @param Event $event Event.
+	 */
+	private function scrub_breadcrumbs( Event $event ): void {
+		$event->setBreadcrumb( array_map( fn( Breadcrumb $breadcrumb ): Breadcrumb => $this->mask_breadcrumb( $breadcrumb ), $event->getBreadcrumbs() ) );
 	}
 
 	/**
@@ -655,18 +703,27 @@ final class SentryBackend implements Backend {
 	 */
 	private function scrub_breadcrumb( Breadcrumb $breadcrumb ): ?Breadcrumb {
 		try {
-			$message = $breadcrumb->getMessage();
-			$masked  = null === $message ? $breadcrumb : $breadcrumb->withMessage( $this->active->text( $message ) );
-			foreach ( $breadcrumb->getMetadata() as $name => $value ) {
-				$masked = $masked->withMetadata( (string) $name, $this->active->value( $value ) );
-			}
-
-			return $masked;
+			return $this->mask_breadcrumb( $breadcrumb );
 		} catch ( \Throwable $failure ) {
 			$this->scrub_failure = $failure;
 
 			return null;
 		}
+	}
+
+	/**
+	 * Masks the message and metadata of a breadcrumb with the active redactor.
+	 *
+	 * @param Breadcrumb $breadcrumb Breadcrumb.
+	 */
+	private function mask_breadcrumb( Breadcrumb $breadcrumb ): Breadcrumb {
+		$message = $breadcrumb->getMessage();
+		$masked  = null === $message ? $breadcrumb : $breadcrumb->withMessage( $this->active->text( $message ) );
+		foreach ( $breadcrumb->getMetadata() as $name => $value ) {
+			$masked = $masked->withMetadata( (string) $name, $this->active->value( $value ) );
+		}
+
+		return $masked;
 	}
 
 	/**

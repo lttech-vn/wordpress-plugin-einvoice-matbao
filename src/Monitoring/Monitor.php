@@ -23,6 +23,14 @@ final class Monitor {
 	public const TEST_EVENT_MESSAGE = 'einvoice-matbao test event';
 
 	/**
+	 * Log levels whose breadcrumb level has a different name.
+	 */
+	private const BREADCRUMB_LEVELS = array(
+		'trace' => 'debug',
+		'warn'  => 'warning',
+	);
+
+	/**
 	 * Recovery cron monitor schedule; see design D4.
 	 */
 	private const CHECK_IN_SCHEDULE = array(
@@ -80,6 +88,13 @@ final class Monitor {
 	private static array $order_contexts = array();
 
 	/**
+	 * Which order the current breadcrumbs belong to.
+	 *
+	 * @var BreadcrumbOwner
+	 */
+	private static BreadcrumbOwner $breadcrumb_owner;
+
+	/**
 	 * Failure details of the enclosing with_failure_detail() calls, innermost last.
 	 *
 	 * @var list<FailureDetail>
@@ -93,17 +108,79 @@ final class Monitor {
 	 * @param array<string, mixed> $tags Tags; only allow-listed ones are sent.
 	 * @param \Closure|null        $contexts Builds the context blocks (`Closure(): array<string, array<string, mixed>>`);
 	 *                                       it runs inside the guard, so a failure drops the event instead of escaping.
+	 * @param string               $level       Sentry severity, `error` by default.
+	 * @param array<int, string>   $fingerprint Grouping fingerprint; empty for the default grouping.
 	 * @return string|null Event ID, or null when nothing was sent.
 	 */
-	public static function capture_exception( \Throwable $e, array $tags = array(), ?\Closure $contexts = null ): ?string {
+	public static function capture_exception( \Throwable $e, array $tags = array(), ?\Closure $contexts = null, string $level = 'error', array $fingerprint = array() ): ?string {
 		return self::capture(
 			static fn( Backend $backend ): ?string => $backend->capture_exception(
 				$e,
 				$tags,
 				self::known_values(),
+				null === $contexts ? array() : $contexts(),
+				$level,
+				$fingerprint
+			)
+		);
+	}
+
+	/**
+	 * Reports a message that has no exception as an issue, with the current known values.
+	 *
+	 * @param string               $msg         Message.
+	 * @param string               $level       Sentry severity.
+	 * @param array<string, mixed> $tags        Tags; only allow-listed ones are sent.
+	 * @param array<int, string>   $fingerprint Grouping fingerprint; empty for the default grouping.
+	 * @param \Closure|null        $contexts    Builds the context blocks; runs inside the guard.
+	 * @return string|null Event ID, or null when nothing was sent.
+	 */
+	public static function capture_message( string $msg, string $level, array $tags = array(), array $fingerprint = array(), ?\Closure $contexts = null ): ?string {
+		return self::capture(
+			static fn( Backend $backend ): ?string => $backend->capture_message(
+				$msg,
+				$level,
+				$tags,
+				$fingerprint,
+				self::known_values(),
 				null === $contexts ? array() : $contexts()
 			)
 		);
+	}
+
+	/**
+	 * Records a breadcrumb on the trail of the next event.
+	 *
+	 * @param string               $category Category, for example `log` or `matbao`.
+	 * @param string               $message  Message; masked before it is stored.
+	 * @param array<string, mixed> $data     Metadata; masked before it is stored.
+	 * @param string               $level    `debug`, `info`, `warning`, `error` or `fatal`.
+	 */
+	public static function breadcrumb( string $category, string $message, array $data = array(), string $level = 'info' ): void {
+		self::capture(
+			static function ( Backend $backend ) use ( $category, $message, $data, $level ): void {
+				$backend->add_breadcrumb( $category, $message, $data, $level, self::known_values() );
+			}
+		);
+	}
+
+	/**
+	 * Starts a new unit of work (an Action Scheduler action): drops the breadcrumbs of the previous one.
+	 */
+	public static function begin_unit(): void {
+		self::owner()->reset();
+		self::guard(
+			static function ( Backend $backend ): void {
+				$backend->clear_breadcrumbs();
+			}
+		);
+	}
+
+	/**
+	 * Resolves the backend now when monitoring is active (never loads the SDK otherwise).
+	 */
+	public static function warm_up(): void {
+		self::guard( static fn( Backend $backend ): bool => $backend->has_pending() );
 	}
 
 	/**
@@ -156,6 +233,7 @@ final class Monitor {
 		self::capture(
 			static function ( Backend $backend ) use ( $level, $msg, $attrs ): void {
 				$backend->log( $level, $msg, $attrs, self::known_values() );
+				$backend->add_breadcrumb( 'log', $msg, $attrs, self::BREADCRUMB_LEVELS[ $level ] ?? $level, self::known_values() );
 			}
 		);
 	}
@@ -305,15 +383,41 @@ final class Monitor {
 			return $callback();
 		}
 
-		try {
-			$values = OrderRedaction::values_for( $order_id );
-		} catch ( \Throwable $failure ) {
-			// Fail closed: without the buyer values nothing inside this context can be masked.
-			InternalFailure::report( $failure );
-			$values = null;
+		if ( self::owner()->enter_order( $order_id ) ) {
+			self::guard(
+				static function ( Backend $backend ): void {
+					$backend->clear_breadcrumbs();
+				}
+			);
 		}
 
-		self::$order_contexts[] = $values;
+		return self::with_known_values( static fn(): array => OrderRedaction::values_for( $order_id ), $callback );
+	}
+
+	/**
+	 * Runs $callback with personal values masked in every payload captured meanwhile.
+	 *
+	 * When $values throws, nothing is captured inside the scope (fail closed) but $callback still runs.
+	 *
+	 * @param \Closure $values   Collects the values (`Closure(): list<string>`).
+	 * @param callable $callback Code to run; called exactly once.
+	 * @return mixed Result of $callback.
+	 * @throws \Throwable The exception of $callback, unchanged.
+	 */
+	public static function with_known_values( \Closure $values, callable $callback ): mixed {
+		if ( null === self::backend_or_null() ) {
+			return $callback();
+		}
+
+		try {
+			$collected = $values();
+		} catch ( \Throwable $failure ) {
+			// Fail closed: without the values nothing inside this context can be masked.
+			InternalFailure::report( $failure );
+			$collected = null;
+		}
+
+		self::$order_contexts[] = $collected;
 		$depth                  = count( self::$order_contexts );
 		try {
 			return $callback();
@@ -410,6 +514,7 @@ final class Monitor {
 		self::$resolved = false;
 		self::$active   = null;
 		self::$slug     = '';
+		self::owner()->reset();
 	}
 
 	/**
@@ -427,6 +532,16 @@ final class Monitor {
 		self::$order_contexts    = array();
 		self::$failure_details   = array();
 		self::$slug              = null === $b ? '' : MonitorSlug::for_host( MonitoringConfig::current()->site );
+		self::owner()->reset();
+	}
+
+	/**
+	 * The breadcrumb owner of this request.
+	 */
+	private static function owner(): BreadcrumbOwner {
+		self::$breadcrumb_owner ??= new BreadcrumbOwner();
+
+		return self::$breadcrumb_owner;
 	}
 
 	/**
