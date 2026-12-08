@@ -62,9 +62,9 @@ Blocked by: 1, 2, 4
 
 Blocked by: 1, 3, 5, 6
 
-- [ ] 7.1 `RequestTracing::measure()` (`src/Monitoring/RequestTracing.php`): tắt → chạy thẳng; có transaction mở → span con; lấy mẫu theo `request_sample_rate` trước khi đụng backend (seam random inject được); được chọn → transaction `deferred` op `function.wp_hook`
-- [ ] 7.2 Gắn vào `ClassicCheckout::save_to_order`, `BlocksCheckout::save_to_order`, `OrderChangeWatcher::flush` (theo từng đơn), `DraftInvoiceWorkflow::on_order_completed`, các filter của `OrderListInvoiceFilter`, bên trong `HookGuard::run` khi có
-- [ ] 7.3 Test tích hợp các scenario `Request path tracing`, `Request path nested in a plugin transaction`, `Request path data sent after the response` (seam finish-request có/không, rate 0 không nạp SDK, 12 đơn → 10 transaction, giữ khi transaction khác đóng và thời lượng/trace header đúng qua luồng hook thật (mức backend đã test ở 1.7), lỗi vẫn gửi trên SAPI không có finish-request)
+- [x] 7.1 `RequestTracing::measure()` (`src/Monitoring/RequestTracing.php`): tắt → chạy thẳng; có transaction mở → span con; lấy mẫu theo `request_sample_rate` trước khi đụng backend (seam random inject được); được chọn → transaction `deferred` op `function.wp_hook`
+- [x] 7.2 Gắn vào `ClassicCheckout::save_to_order`, `BlocksCheckout::save_to_order`, `OrderChangeWatcher::flush` (theo từng đơn), `DraftInvoiceWorkflow::on_order_completed`, các filter của `OrderListInvoiceFilter`, bên trong `HookGuard::run` khi có
+- [x] 7.3 Test tích hợp các scenario `Request path tracing`, `Request path nested in a plugin transaction`, `Request path data sent after the response` (seam finish-request có/không, rate 0 không nạp SDK, 12 đơn → 10 transaction, giữ khi transaction khác đóng và thời lượng/trace header đúng qua luồng hook thật (mức backend đã test ở 1.7), lỗi vẫn gửi trên SAPI không có finish-request)
 
 ## 8. Rustrak dev service, docs and end-to-end checks
 
