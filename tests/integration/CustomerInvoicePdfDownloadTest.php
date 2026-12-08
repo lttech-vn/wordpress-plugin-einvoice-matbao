@@ -9,6 +9,7 @@ namespace LTTech\EinvoiceMatbao\Tests\Integration;
 
 // phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- the API carries the PDF as base64.
 
+use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Customer\InvoicePdfDownload;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
@@ -364,6 +365,138 @@ final class CustomerInvoicePdfDownloadTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( array(), $this->http->requests_to( self::DOWNLOAD_ROUTE ) );
 		$this->assertSame( array( self::GENERIC_ERROR ), $this->error_notices() );
 		$this->assertSame( self::LOOKUP_CODE, $this->invoice_of( $order )?->lookup_code );
+	}
+
+	public function test_no_client_counted(): void {
+		$customer = $this->customer();
+		$order    = $this->issued_order( $customer );
+		delete_option( CredentialStore::OPTION );
+		$sink = $this->start_monitoring();
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->assertNull( $this->download( $customer, $order->get_id() )->body );
+			$this->assertSame( array( self::GENERIC_ERROR ), $this->error_notices() );
+			wc_clear_notices();
+		}
+
+		$this->stop_monitoring();
+		$this->assertSame( array(), $this->http->requests_to( self::LOOKUP_ROUTE ) );
+		$events = $this->pdf_events( $sink );
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'no_client', $events[0]['tags']['error_kind'] );
+		$this->assertSame( (string) $order->get_id(), (string) $events[0]['tags']['order_id'] );
+	}
+
+	/**
+	 * Refusals that say nothing about Mat Bao health.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function refusals(): array {
+		return array(
+			'other customer'     => array( 'other_customer' ),
+			'logged out'         => array( 'logged_out' ),
+			'bad nonce'          => array( 'bad_nonce' ),
+			'invoice not issued' => array( 'not_issued' ),
+			'record changed'     => array( 'record_changed' ),
+		);
+	}
+
+	/**
+	 * Access and state refusals are never counted.
+	 *
+	 * @dataProvider refusals
+	 *
+	 * @param string $scenario Refusal scenario.
+	 */
+	public function test_refusals_not_counted( string $scenario ): void {
+		$owner   = $this->customer();
+		$columns = 'not_issued' === $scenario ? array(
+			'status'              => InvoiceStatus::PENDING,
+			'matbao_status'       => null,
+			'matbao_invoice_type' => null,
+			'invoice_number'      => null,
+		) : array();
+		$order   = $this->issued_order( $owner, $columns );
+		$other   = $this->customer();
+		$nonce   = wp_create_nonce( InvoicePdfDownload::NONCE_ACTION_PREFIX . $order->get_id() );
+		$change  = function ( InvoiceRecord $read ): SyncOutcome {
+			global $wpdb;
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- a concurrent writer recreates the draft.
+			$wpdb->update( Schema::invoice_table(), array( 'matbao_invoice_id' => 'other-' . wp_generate_uuid4() ), array( 'id' => $read->id ) );
+
+			return SyncOutcome::UPDATED;
+		};
+		$sink    = $this->start_monitoring();
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			match ( $scenario ) {
+				'other_customer' => $this->download( $other, $order->get_id() ),
+				'logged_out'     => $this->download( null, $order->get_id(), $nonce ),
+				'bad_nonce'      => $this->download( $owner, $order->get_id(), 'bad-nonce' ),
+				'record_changed' => $this->download( $owner, $order->get_id(), null, $change ),
+				default          => $this->download( $owner, $order->get_id() ),
+			};
+			wc_clear_notices();
+		}
+
+		$this->stop_monitoring();
+		$this->assertSame( array(), $this->pdf_events( $sink ) );
+		$this->assertSame( array(), $this->pdf_counter_options() );
+	}
+
+	public function test_lookup_code_never_sent(): void {
+		$code     = 'LC-123456';
+		$customer = $this->customer();
+		$order    = $this->issued_order( $customer, array( 'lookup_code' => $code ) );
+		$this->fake_lookup_rows( array( $this->issued_row( array( 'maTraCuu' => $code ) ) ) );
+		// The rejection message echoes the lookup code, so the exception text and logs really carry it.
+		$this->http->respond_json(
+			self::DOWNLOAD_ROUTE,
+			200,
+			array(
+				'errorCode' => 301,
+				'message'   => 'Ma tra cuu ' . $code . ' khong hop le',
+				'data'      => null,
+				'success'   => false,
+			)
+		);
+		$sink = $this->start_monitoring();
+
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->download( $customer, $order->get_id() );
+		}
+
+		$this->stop_monitoring();
+		$this->assertSame( $code, $this->http->requests_to( self::DOWNLOAD_ROUTE )[0]['body']['MaTraCuu'] );
+		$this->assertCount( 1, $this->pdf_events( $sink ) );
+		$this->assertNotSame( array(), $sink->raw_bodies() );
+		foreach ( $sink->raw_bodies() as $raw ) {
+			$this->assertStringNotContainsString( $code, $raw );
+		}
+	}
+
+	/**
+	 * Events of the customer PDF component.
+	 *
+	 * @param SentrySink $sink Fake Sentry endpoint.
+	 * @return list<array<string, mixed>>
+	 */
+	private function pdf_events( SentrySink $sink ): array {
+		return array_values( array_filter( $sink->events(), static fn( array $e ): bool => 'customer_pdf' === ( $e['tags']['component'] ?? '' ) ) );
+	}
+
+	/**
+	 * Stored failure counters.
+	 *
+	 * @return list<string>
+	 */
+	private function pdf_counter_options(): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- checking raw storage on purpose.
+		return array_map( 'strval', $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE '%einvoice\_matbao\_pdf\_fail\_%'" ) );
 	}
 
 	public function test_served_headers(): void {
