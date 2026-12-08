@@ -95,14 +95,15 @@ $check_in = Monitor::check_in( "in_progress" );
 Monitor::start_transaction( "smoke", "smoke.run" );
 Monitor::span( "smoke.step", "smoke step", static fn(): int => 1 );
 Monitor::log( "info", "smoke log" );
+Monitor::metric( "counter", "einvoice.invoice.created", 1 );
 Monitor::finish_transaction();
 Monitor::check_in( "ok", $check_in, 0.1 );
 Monitor::flush();
 $sent = implode( "\n", array_map( "file_get_contents", glob( "/tmp/sentry-sink/*.envelope" ) ?: array() ) );
-foreach ( array( "\"type\":\"transaction\"", "\"type\":\"log\"", "\"type\":\"check_in\"" ) as $item ) {
+foreach ( array( "\"type\":\"transaction\"", "\"type\":\"log\"", "\"type\":\"check_in\"", "\"type\":\"trace_metric\"" ) as $item ) {
 	if ( ! str_contains( $sent, $item ) ) { fwrite( STDERR, "The fake ingest received no $item envelope item\n" ); exit( 1 ); }
 }
-echo "test event $id, transaction, logs and check-ins received by the fake ingest\n";'
+echo "test event $id, transaction, logs, check-ins and metrics received by the fake ingest\n";'
 wp eval 'echo "WP " . get_bloginfo( "version" ) . ", PHP " . PHP_VERSION . ", WooCommerce " . WC_VERSION . "\n";'
 
 wp plugin deactivate einvoice-matbao
