@@ -7,6 +7,7 @@
 
 namespace LTTech\EinvoiceMatbao\Admin;
 
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
 use LTTech\EinvoiceMatbao\Settings;
 use WC_Product;
 use WC_Product_Variation;
@@ -55,6 +56,13 @@ final class ProductUnitField {
 	 * Renders the field on the General tab.
 	 */
 	public static function render(): void {
+		HookGuard::run( 'woocommerce_product_options_general_product_data', self::print_field( ... ) );
+	}
+
+	/**
+	 * Prints the General tab field (body of render()).
+	 */
+	private static function print_field(): void {
 		wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD );
 		woocommerce_wp_text_input(
 			array(
@@ -77,20 +85,25 @@ final class ProductUnitField {
 	 * @param \WP_Post             $variation       Variation post.
 	 */
 	public static function render_variation( $loop, $_variation_data, $variation ): void {
-		$loop = (int) $loop;
+		HookGuard::run(
+			'woocommerce_variation_options_pricing',
+			static function () use ( $loop, $variation ): void {
+				$loop = (int) $loop;
 
-		wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD . '[' . $loop . ']', false );
-		$product = wc_get_product( $variation->ID );
-		woocommerce_wp_text_input(
-			array(
-				'id'                => self::FIELD . $loop,
-				'name'              => self::FIELD . '[' . $loop . ']',
-				'label'             => __( 'Đơn vị tính hóa đơn', 'einvoice-matbao' ),
-				'placeholder'       => __( 'Theo sản phẩm cha', 'einvoice-matbao' ),
-				'value'             => $product instanceof WC_Product ? self::override_of( $product ) : '',
-				'wrapper_class'     => 'form-row form-row-full',
-				'custom_attributes' => array( 'maxlength' => (string) Settings::MAX_UNIT_LENGTH ),
-			)
+				wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD . '[' . $loop . ']', false );
+				$product = wc_get_product( $variation->ID );
+				woocommerce_wp_text_input(
+					array(
+						'id'                => self::FIELD . $loop,
+						'name'              => self::FIELD . '[' . $loop . ']',
+						'label'             => __( 'Đơn vị tính hóa đơn', 'einvoice-matbao' ),
+						'placeholder'       => __( 'Theo sản phẩm cha', 'einvoice-matbao' ),
+						'value'             => $product instanceof WC_Product ? self::override_of( $product ) : '',
+						'wrapper_class'     => 'form-row form-row-full',
+						'custom_attributes' => array( 'maxlength' => (string) Settings::MAX_UNIT_LENGTH ),
+					)
+				);
+			}
 		);
 	}
 
@@ -100,6 +113,15 @@ final class ProductUnitField {
 	 * @param WC_Product $product Product being saved (WooCommerce saves it afterwards).
 	 */
 	public static function save( WC_Product $product ): void {
+		HookGuard::run( 'woocommerce_admin_process_product_object', static fn() => self::save_from_post( $product ) );
+	}
+
+	/**
+	 * Reads the posted override of a product (body of save()).
+	 *
+	 * @param WC_Product $product Product being saved.
+	 */
+	private static function save_from_post( WC_Product $product ): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- verified in apply().
 		$nonce = isset( $_POST[ self::NONCE_FIELD ] ) && is_string( $_POST[ self::NONCE_FIELD ] ) ? wp_unslash( $_POST[ self::NONCE_FIELD ] ) : '';
 		$value = isset( $_POST[ self::FIELD ] ) && is_string( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : null;
@@ -115,6 +137,16 @@ final class ProductUnitField {
 	 * @param int                  $loop      Variation position in the submitted list.
 	 */
 	public static function save_variation( $variation, $loop ): void {
+		HookGuard::run( 'woocommerce_admin_process_variation_object', static fn() => self::save_variation_from_post( $variation, $loop ) );
+	}
+
+	/**
+	 * Reads the posted override of a variation (body of save_variation()).
+	 *
+	 * @param WC_Product_Variation $variation Variation being saved.
+	 * @param int                  $loop      Variation position in the submitted list.
+	 */
+	private static function save_variation_from_post( $variation, $loop ): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput -- verified in apply().
 		$nonces = isset( $_POST[ self::NONCE_FIELD ] ) && is_array( $_POST[ self::NONCE_FIELD ] ) ? wp_unslash( $_POST[ self::NONCE_FIELD ] ) : array();
 		$values = isset( $_POST[ self::FIELD ] ) && is_array( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : array();

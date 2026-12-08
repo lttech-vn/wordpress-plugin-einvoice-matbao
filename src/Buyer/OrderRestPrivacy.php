@@ -7,6 +7,8 @@
 
 namespace LTTech\EinvoiceMatbao\Buyer;
 
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
 use WC_Meta_Data;
 use WP_REST_Response;
 
@@ -36,19 +38,38 @@ final class OrderRestPrivacy {
 	 * @return mixed The same response without the hidden meta.
 	 */
 	public static function filter_response( mixed $response ): mixed {
-		if ( ! $response instanceof WP_REST_Response ) {
-			return $response;
-		}
+		return HookGuard::run(
+			'woocommerce_rest_prepare_shop_order_object',
+			static function () use ( $response ): mixed {
+				if ( ! $response instanceof WP_REST_Response ) {
+					return $response;
+				}
 
-		$data = $response->get_data();
-		if ( ! is_array( $data ) || ! is_array( $data['meta_data'] ?? null ) ) {
-			return $response;
-		}
+				$data = $response->get_data();
+				if ( ! is_array( $data ) || ! is_array( $data['meta_data'] ?? null ) ) {
+					return $response;
+				}
 
-		$data['meta_data'] = array_values( array_filter( $data['meta_data'], array( self::class, 'is_visible' ) ) );
-		$response->set_data( $data );
+				$data['meta_data'] = array_values( array_filter( $data['meta_data'], array( self::class, 'is_visible' ) ) );
+				$response->set_data( $data );
 
-		return $response;
+				return $response;
+			},
+			static fn(): array => self::order_values( $response )
+		);
+	}
+
+	/**
+	 * Buyer values of the order a response describes, to mask in a failure report.
+	 *
+	 * @param mixed $response Response the controller prepared.
+	 * @return list<string>
+	 */
+	private static function order_values( mixed $response ): array {
+		$data = $response instanceof WP_REST_Response ? $response->get_data() : null;
+		$id   = is_array( $data ) && is_numeric( $data['id'] ?? null ) ? (int) $data['id'] : 0;
+
+		return $id > 0 ? OrderRedaction::values_for( $id ) : array();
 	}
 
 	/**

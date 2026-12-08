@@ -16,6 +16,9 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\Redactor;
 use LTTech\EinvoiceMatbao\Invoice\Schema;
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
 use WC_Order;
 use WP_User;
 
@@ -96,26 +99,32 @@ final class BuyerPersonalData {
 	 * @return array{data: list<array{group_id: string, group_label: string, group_description: string, item_id: string, data: list<array{name: string, value: string}>}>, done: bool}
 	 */
 	public static function export( $email_address, $page = 1 ): array {
-		$orders = self::orders_of( (string) $email_address, (int) $page );
-		$items  = array();
+		return HookGuard::run(
+			'wp_privacy_personal_data_exporters',
+			static function () use ( $email_address, $page ): array {
+				$orders = self::orders_of( (string) $email_address, (int) $page );
+				$items  = array();
 
-		foreach ( $orders as $order ) {
-			$data = self::export_fields( $order );
-			if ( array() === $data ) {
-				continue;
-			}
-			$items[] = array(
-				'group_id'          => self::ID,
-				'group_label'       => __( 'Thông tin xuất hóa đơn', 'einvoice-matbao' ),
-				'group_description' => __( 'Thông tin người mua lưu để xuất hóa đơn điện tử Mắt Bão. CCCD chỉ hiện 4 số cuối.', 'einvoice-matbao' ),
-				'item_id'           => 'einvoice-matbao-order-' . $order->get_id(),
-				'data'              => $data,
-			);
-		}
+				foreach ( $orders as $order ) {
+					$data = self::export_fields( $order );
+					if ( array() === $data ) {
+						continue;
+					}
+					$items[] = array(
+						'group_id'          => self::ID,
+						'group_label'       => __( 'Thông tin xuất hóa đơn', 'einvoice-matbao' ),
+						'group_description' => __( 'Thông tin người mua lưu để xuất hóa đơn điện tử Mắt Bão. CCCD chỉ hiện 4 số cuối.', 'einvoice-matbao' ),
+						'item_id'           => 'einvoice-matbao-order-' . $order->get_id(),
+						'data'              => $data,
+					);
+				}
 
-		return array(
-			'data' => $items,
-			'done' => count( $orders ) < self::PAGE_SIZE,
+				return array(
+					'data' => $items,
+					'done' => count( $orders ) < self::PAGE_SIZE,
+				);
+			},
+			static fn(): array => array( trim( (string) $email_address ) )
 		);
 	}
 
@@ -127,30 +136,36 @@ final class BuyerPersonalData {
 	 * @return array{items_removed: bool, items_retained: bool, messages: list<string>, done: bool}
 	 */
 	public static function erase( $email_address, $page = 1 ): array {
-		$orders   = self::orders_of( (string) $email_address, (int) $page );
-		$response = array(
-			'items_removed'  => false,
-			'items_retained' => false,
-			'messages'       => array(),
-			'done'           => count( $orders ) < self::PAGE_SIZE,
+		return HookGuard::run(
+			'wp_privacy_personal_data_erasers',
+			static function () use ( $email_address, $page ): array {
+				$orders   = self::orders_of( (string) $email_address, (int) $page );
+				$response = array(
+					'items_removed'  => false,
+					'items_retained' => false,
+					'messages'       => array(),
+					'done'           => count( $orders ) < self::PAGE_SIZE,
+				);
+
+				foreach ( $orders as $order ) {
+					$anonymized = false;
+					if ( self::erase_order( $order, $anonymized ) ) {
+						$response['items_removed'] = true;
+						/* translators: %s: order number. */
+						$response['messages'][] = sprintf( __( 'Đã xóa thông tin xuất hóa đơn (CCCD, địa chỉ, mã số thuế, tên người mua) của đơn %s.', 'einvoice-matbao' ), $order->get_order_number() );
+					}
+
+					$invoice = ( new InvoiceRepository() )->find_by_order( $order->get_id() );
+					if ( null !== $invoice ) {
+						$response['items_retained'] = true;
+						$response['messages'][]     = self::retained_message( $order, $invoice, $anonymized );
+					}
+				}
+
+				return $response;
+			},
+			static fn(): array => array( trim( (string) $email_address ) )
 		);
-
-		foreach ( $orders as $order ) {
-			$anonymized = false;
-			if ( self::erase_order( $order, $anonymized ) ) {
-				$response['items_removed'] = true;
-				/* translators: %s: order number. */
-				$response['messages'][] = sprintf( __( 'Đã xóa thông tin xuất hóa đơn (CCCD, địa chỉ, mã số thuế, tên người mua) của đơn %s.', 'einvoice-matbao' ), $order->get_order_number() );
-			}
-
-			$invoice = ( new InvoiceRepository() )->find_by_order( $order->get_id() );
-			if ( null !== $invoice ) {
-				$response['items_retained'] = true;
-				$response['messages'][]     = self::retained_message( $order, $invoice, $anonymized );
-			}
-		}
-
-		return $response;
 	}
 
 	/**
@@ -159,11 +174,30 @@ final class BuyerPersonalData {
 	 * The billing name is already gone then, so values are taken from the request and snapshot.
 	 *
 	 * @param mixed $order Order passed by WooCommerce.
+	 * @throws \Throwable The failure of the erase, unchanged after it was reported.
 	 */
 	public static function on_woocommerce_order_anonymized( $order ): void {
-		if ( $order instanceof WC_Order ) {
-			self::erase_order( $order );
+		// The erase deletes the buyer meta the values come from, so they are read before it runs.
+		$known = static fn(): array => array();
+		if ( $order instanceof WC_Order && Monitor::is_active() ) {
+			try {
+				$values = OrderRedaction::values_for_order( $order );
+				$known  = static fn(): array => $values;
+			} catch ( \Throwable $failure ) {
+				// Fails closed: with_known_values() sees the failure and captures nothing unmasked.
+				$known = static fn(): array => throw $failure;
+			}
 		}
+
+		HookGuard::run(
+			'woocommerce_privacy_remove_order_personal_data',
+			static function () use ( $order ): void {
+				if ( $order instanceof WC_Order ) {
+					self::erase_order( $order );
+				}
+			},
+			$known
+		);
 	}
 
 	/**

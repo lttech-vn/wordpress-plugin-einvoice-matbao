@@ -32,6 +32,16 @@ final class OrderRedaction {
 			return array();
 		}
 
+		return self::values_for_order( $order );
+	}
+
+	/**
+	 * Personal values of an order object, including one that is not saved yet (checkout).
+	 *
+	 * @param WC_Order $order Order.
+	 * @return list<string>
+	 */
+	public static function values_for_order( WC_Order $order ): array {
 		$values = array_merge( self::address_values( $order ), self::stored_buyer_values( $order ) );
 
 		return array_values( array_unique( array_filter( array_map( 'trim', $values ), static fn( string $value ): bool => '' !== $value ) ) );
