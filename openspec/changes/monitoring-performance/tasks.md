@@ -44,11 +44,11 @@ Blocked by: 1, 3
 
 Blocked by: none
 
-- [ ] 5.1 `Settings::request_sample_rate()` (mặc định 0.1) và lưu trong `save_monitoring()`
-- [ ] 5.2 `MonitoringConfig`: `request_sample_rate`, hằng `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` (hợp lệ ghi đè, không hợp lệ bỏ qua + cờ cảnh báo)
-- [ ] 5.3 `SettingsController::save_monitoring()`: validate [0, 1], bỏ qua giá trị khi hằng ghi đè
-- [ ] 5.4 `SettingsPage::render_monitoring_panel()`: trường tỉ lệ request path, chỉ đọc + nhãn "Đặt trong wp-config", cảnh báo hằng không hợp lệ (chuỗi tiếng Việt qua text domain)
-- [ ] 5.5 Test `SettingsMonitoringRestTest`, `MonitoringConfigTest` cho các scenario mới của `Monitoring settings form` và `wp-config constants override the UI`
+- [x] 5.1 `Settings::request_sample_rate()` (mặc định 0.1) và lưu trong `save_monitoring()`
+- [x] 5.2 `MonitoringConfig`: `request_sample_rate`, hằng `EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE` (hợp lệ ghi đè, không hợp lệ bỏ qua + cờ cảnh báo)
+- [x] 5.3 `SettingsController::save_monitoring()`: validate [0, 1], bỏ qua giá trị khi hằng ghi đè
+- [x] 5.4 `SettingsPage::render_monitoring_panel()`: trường tỉ lệ request path, chỉ đọc + nhãn "Đặt trong wp-config", cảnh báo hằng không hợp lệ (chuỗi tiếng Việt qua text domain)
+- [x] 5.5 Test `SettingsMonitoringRestTest`, `MonitoringConfigTest` cho các scenario mới của `Monitoring settings form` và `wp-config constants override the UI`
 
 ## 6. Send budget at shutdown
 
