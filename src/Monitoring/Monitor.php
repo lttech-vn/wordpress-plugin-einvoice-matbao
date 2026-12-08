@@ -65,6 +65,13 @@ final class Monitor {
 	private static ?bool $active = null;
 
 	/**
+	 * Finish-request seam; false = none available, null = resolve from function_exists.
+	 *
+	 * @var \Closure|false|null
+	 */
+	private static \Closure|false|null $finish_request = null;
+
+	/**
 	 * Number of start_transaction() calls not yet finished; only the outermost pair reaches the
 	 * backend, so nested runs (an action run inside a REST request) report into one transaction.
 	 *
@@ -505,6 +512,42 @@ final class Monitor {
 	}
 
 	/**
+	 * Shutdown hook: closes the response first when the SAPI can, then sends what is buffered.
+	 */
+	public static function flush_at_shutdown(): void {
+		if ( ! self::$resolved ) {
+			return;
+		}
+
+		self::guard(
+			static function ( Backend $backend ): void {
+				if ( $backend->has_pending() ) {
+					self::finish_response();
+				}
+				$backend->flush();
+			}
+		);
+	}
+
+	/**
+	 * Closes the HTTP response so the visitor does not wait for the flush, when the SAPI allows it.
+	 */
+	private static function finish_response(): void {
+		$finish = self::$finish_request;
+		if ( null === $finish ) {
+			foreach ( array( 'fastcgi_finish_request', 'litespeed_finish_request' ) as $function ) {
+				if ( function_exists( $function ) ) {
+					$finish = \Closure::fromCallable( $function );
+					break;
+				}
+			}
+		}
+		if ( $finish instanceof \Closure ) {
+			$finish();
+		}
+	}
+
+	/**
 	 * Drops the backend of this request without sending what it buffered (logs, the open
 	 * transaction), so nothing built for the old configuration reaches the old server. The next
 	 * call builds a backend from the new configuration. Open transaction depth and order contexts
@@ -523,9 +566,11 @@ final class Monitor {
 	 *
 	 * @internal Test seam; production code never calls it.
 	 *
-	 * @param Backend|null $b Backend to use, or null to resolve it from the configuration.
+	 * @param Backend|null        $b              Backend to use, or null to resolve it from the configuration.
+	 * @param \Closure|false|null $finish_request Finish-request seam; false = none available, null = SAPI default.
 	 */
-	public static function reset_for_tests( ?Backend $b = null ): void {
+	public static function reset_for_tests( ?Backend $b = null, \Closure|false|null $finish_request = null ): void {
+		self::$finish_request    = $finish_request;
 		self::$backend           = $b;
 		self::$resolved          = null !== $b;
 		self::$active            = null;
@@ -606,7 +651,7 @@ final class Monitor {
 
 			self::$slug    = MonitorSlug::for_host( $config->site );
 			self::$backend = new SentryBackend( $config, new Scrubber() );
-			add_action( 'shutdown', array( self::class, 'flush' ), 100 );
+			add_action( 'shutdown', array( self::class, 'flush_at_shutdown' ), PHP_INT_MAX );
 		} catch ( \Throwable $failure ) {
 			self::$backend = null;
 			InternalFailure::report( $failure );
