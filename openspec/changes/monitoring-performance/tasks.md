@@ -35,10 +35,10 @@ Blocked by: 1, 2
 
 Blocked by: 1, 3
 
-- [ ] 4.1 `MonitorSlug::for_host( $host, $job )` với prefix theo job, độ dài host ghim theo job (recovery 16, status-sync 12); slug recovery giữ nguyên
-- [ ] 4.2 `Monitor::check_in()` nhận job, lịch status sync (1 giờ, margin 30, max runtime 20)
-- [ ] 4.3 `ActionSchedulerTracing`: check-in cho `MatbaoStatusSync::ACTION`, không cho `StatusSyncBackoff::RETRY_ACTION`
-- [ ] 4.4 Test `MonitorSlugTest`, `RecoveryMonitorTest` (thêm status sync): slug, `in_progress`/`ok`/`error`, lookup 503 vẫn `ok`, retry action không check-in, slug dài ≤ 50
+- [x] 4.1 `MonitorSlug::for_host( $host, $job )` với prefix theo job, độ dài host ghim theo job (recovery 16, status-sync 12); slug recovery giữ nguyên
+- [x] 4.2 `Monitor::check_in()` nhận job, lịch status sync (1 giờ, margin 30, max runtime 20)
+- [x] 4.3 `ActionSchedulerTracing`: check-in cho `MatbaoStatusSync::ACTION`, không cho `StatusSyncBackoff::RETRY_ACTION`
+- [x] 4.4 Test `MonitorSlugTest`, `RecoveryMonitorTest` (thêm status sync): slug, `in_progress`/`ok`/`error`, lookup 503 vẫn `ok`, retry action không check-in, slug dài ≤ 50
 
 ## 5. Request sample rate setting and constant
 
