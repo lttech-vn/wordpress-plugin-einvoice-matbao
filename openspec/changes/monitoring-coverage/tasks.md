@@ -62,8 +62,8 @@ Blocked by: 1
 
 Blocked by: 2, 3, 4, 5, 6, 7
 
-- [ ] 8.1 Fill `## Purpose` of `openspec/specs/error-monitoring/spec.md` (Purpose only)
-- [ ] 8.2 Update `docs/huong-dan-su-dung.md` (what is now reported: admin, checkout hooks, lifecycle, repeated PDF failures, breadcrumbs, flush after response) and `docs/phat-trien.md` (HookGuard, AdminFailure, breadcrumb owner, shutdown flush caveat)
-- [ ] 8.3 Extend `scripts/smoke-zip.sh` (with `docker/smoke/sentry-sink.php` as the sink) to assert a breadcrumb reaches the scoped build, and keep monitoring constants through `wp plugin uninstall` asserting no `monitoring failed` line in `debug.log`
-- [ ] 8.4 Extend `tests/e2e/army/monitoring.army.ts`: an admin status check failing on the fake Mat Bao sends a warning envelope with `route` tag to the sink
-- [ ] 8.5 Run `composer check` and the e2e monitoring suite
+- [x] 8.1 Fill `## Purpose` of `openspec/specs/error-monitoring/spec.md` (Purpose only)
+- [x] 8.2 Update `docs/huong-dan-su-dung.md` (what is now reported: admin, checkout hooks, lifecycle, repeated PDF failures, breadcrumbs, flush after response) and `docs/phat-trien.md` (HookGuard, AdminFailure, breadcrumb owner, shutdown flush caveat)
+- [x] 8.3 Extend `scripts/smoke-zip.sh` (with `docker/smoke/sentry-sink.php` as the sink) to assert a breadcrumb reaches the scoped build, and keep monitoring constants through `wp plugin uninstall` asserting no `monitoring failed` line in `debug.log`
+- [x] 8.4 Extend `tests/e2e/army/monitoring.army.ts`: an admin status check failing on the fake Mat Bao sends a warning envelope with `route` tag to the sink
+- [x] 8.5 Run `composer check` and the e2e monitoring suite
