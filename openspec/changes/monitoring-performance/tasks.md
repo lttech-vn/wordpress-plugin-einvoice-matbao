@@ -54,9 +54,9 @@ Blocked by: none
 
 Blocked by: 1, 2, 4
 
-- [ ] 6.1 `SendBudget` (`src/Monitoring/SendBudget.php`) với clock inject được; `SentryBackend::__construct()` nhận `?SendBudget` và truyền cho `WpHttpClient`; `WpHttpClient` nhận budget, dùng `min(TIMEOUT, remaining)` và `min(CONNECT_TIMEOUT, remaining)`, trả response `budget` mà không mở breaker khi hết
-- [ ] 6.2 `Monitor::flush_at_shutdown()`: `has_pending` → `finish_response` (trả `bool`) → `discard_deferred` khi không đóng được → `begin_send_budget(3.0)` → `flush` → `send_deferred`
-- [ ] 6.3 Test `WpHttpClientTest`, `ShutdownFlushTest`: tổng thời gian ≤ 3 s với server chậm (clock giả), transaction bị bỏ trước, hết budget không mở backoff, scenario cũ của `Monitoring never breaks invoicing` vẫn qua
+- [x] 6.1 `SendBudget` (`src/Monitoring/SendBudget.php`) với clock inject được; `SentryBackend::__construct()` nhận `?SendBudget` và truyền cho `WpHttpClient`; `WpHttpClient` nhận budget, dùng `min(TIMEOUT, remaining)` và `min(CONNECT_TIMEOUT, remaining)`, trả response `budget` mà không mở breaker khi hết
+- [x] 6.2 `Monitor::flush_at_shutdown()`: `has_pending` → `finish_response` (trả `bool`) → `discard_deferred` khi không đóng được → `begin_send_budget(3.0)` → `flush` → `send_deferred`
+- [x] 6.3 Test `WpHttpClientTest`, `ShutdownFlushTest`: tổng thời gian ≤ 3 s với server chậm (clock giả), transaction bị bỏ trước, hết budget không mở backoff, scenario cũ của `Monitoring never breaks invoicing` vẫn qua
 
 ## 7. Request path tracing
 
