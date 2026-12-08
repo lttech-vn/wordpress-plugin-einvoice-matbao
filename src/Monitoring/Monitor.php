@@ -272,17 +272,55 @@ final class Monitor {
 	 * reported transaction and the matching finish_transaction() leaves it open.
 	 *
 	 * @param string $name Transaction name.
-	 * @param string $op   Operation, for example `queue.task`.
+	 * @param string $op       Operation, for example `queue.task`.
+	 * @param bool   $deferred Sampled by the caller; the transaction is held until the shutdown flush.
 	 */
-	public static function start_transaction( string $name, string $op ): void {
+	public static function start_transaction( string $name, string $op, bool $deferred = false ): void {
 		++self::$transaction_depth;
 		if ( self::$transaction_depth > 1 ) {
 			return;
 		}
 
 		self::capture(
-			static function ( Backend $backend ) use ( $name, $op ): void {
-				$backend->start_transaction( $name, $op, self::known_values() );
+			static function ( Backend $backend ) use ( $name, $op, $deferred ): void {
+				$backend->start_transaction( $name, $op, self::known_values(), $deferred );
+			}
+		);
+	}
+
+	/**
+	 * Whether a transaction is open (a start_transaction() without its finish); never touches the backend.
+	 */
+	public static function has_open_transaction(): bool {
+		return self::$transaction_depth > 0;
+	}
+
+	/**
+	 * Records a trace metric. Metrics are sent even when the transaction is not sampled.
+	 *
+	 * @param string               $type  `counter` or `distribution`.
+	 * @param string               $name  Metric name, for example `einvoice.invoice.created`.
+	 * @param float                $value Value.
+	 * @param string               $unit  SDK unit name, for example `millisecond`; empty for none.
+	 * @param array<string, mixed> $attrs Attributes; only the MetricAttributes allowlist is sent.
+	 */
+	public static function metric( string $type, string $name, float $value, string $unit = '', array $attrs = array() ): void {
+		self::capture(
+			static function ( Backend $backend ) use ( $type, $name, $value, $unit, $attrs ): void {
+				$backend->metric( $type, $name, $value, $unit, $attrs, self::known_values() );
+			}
+		);
+	}
+
+	/**
+	 * Merges data into the trace context of the open transaction.
+	 *
+	 * @param array<string, int|float|string|bool> $data Trace data.
+	 */
+	public static function set_transaction_data( array $data ): void {
+		self::capture(
+			static function ( Backend $backend ) use ( $data ): void {
+				$backend->set_transaction_data( $data );
 			}
 		);
 	}
@@ -552,6 +590,10 @@ final class Monitor {
 	 * are kept, so the matching finish of an enclosing request is a no-op on the new backend.
 	 */
 	public static function reconfigure(): void {
+		if ( null !== self::$backend ) {
+			// Deferred transactions belong to the old server; pending metrics die with the backend.
+			self::guard( static fn( Backend $backend ) => $backend->discard_deferred() );
+		}
 		self::$backend  = null;
 		self::$resolved = false;
 		self::$active   = null;

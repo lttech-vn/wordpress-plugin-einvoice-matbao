@@ -14,7 +14,7 @@ use WP_UnitTestCase;
  */
 final class SdkBoundaryTest extends WP_UnitTestCase {
 
-	private const ALLOWED = array( 'Monitoring/SentryBackend.php', 'Monitoring/WpHttpClient.php' );
+	private const ALLOWED = array( 'Monitoring/SentryBackend.php', 'Monitoring/WpHttpClient.php', 'Monitoring/MetricBuffer.php', 'Monitoring/DeferredTransactions.php' );
 
 	public function test_only_the_backend_and_its_http_client_import_sentry(): void {
 		$root     = dirname( __DIR__, 3 ) . '/src';

@@ -163,6 +163,45 @@ final class SentrySink {
 	}
 
 	/**
+	 * Trace metric items (flattened across envelopes).
+	 *
+	 * @return list<array{name: string, type: string, value: float, unit: ?string, trace_id: string, attributes: array<string, array{type: string, value: mixed}>}>
+	 */
+	public function metrics(): array {
+		$metrics = array();
+		foreach ( $this->payloads( 'trace_metric' ) as $payload ) {
+			foreach ( (array) ( $payload['items'] ?? array() ) as $item ) {
+				$metrics[] = (array) $item;
+			}
+		}
+
+		return $metrics;
+	}
+
+	/**
+	 * Item headers of one item type, across envelopes.
+	 *
+	 * @param string $type Envelope item type.
+	 * @return list<array<string, mixed>>
+	 */
+	public function items_headers( string $type ): array {
+		$headers = array();
+		foreach ( $this->raw_bodies() as $body ) {
+			$lines = explode( "\n", $body );
+			$count = count( $lines );
+			for ( $i = 1; $i + 1 < $count; $i += 2 ) {
+				$header = json_decode( $lines[ $i ], true );
+				$kind   = is_array( $header ) ? (string) ( $header['type'] ?? '' ) : '';
+				if ( $type === $kind ) {
+					$headers[] = $header;
+				}
+			}
+		}
+
+		return $headers;
+	}
+
+	/**
 	 * Check-in payloads.
 	 *
 	 * @return list<array<string, mixed>>
@@ -230,7 +269,7 @@ final class SentrySink {
 		array_shift( $lines );
 		$items = array();
 		$count = count( $lines );
-		for ( $i = 0; $i + 1 < $count; $i += 2 ) {
+		for ( $i = 0; $count > $i + 1; $i += 2 ) {
 			$header  = json_decode( $lines[ $i ], true );
 			$payload = json_decode( $lines[ $i + 1 ], true );
 			$items[] = array(
