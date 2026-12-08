@@ -7,6 +7,7 @@
 
 namespace LTTech\EinvoiceMatbao\Tests\WithoutWooCommerce;
 
+use LTTech\EinvoiceMatbao\Uninstall\UninstallEntry;
 use LTTech\EinvoiceMatbao\Uninstall\Uninstaller;
 use WP_UnitTestCase;
 
@@ -58,6 +59,29 @@ final class UninstallWithoutWooCommerceTest extends WP_UnitTestCase {
 
 		$this->assertNull( $this->invoice_rows() );
 		$this->assertFalse( get_option( Uninstaller::SETTINGS_OPTION ) );
+	}
+
+	public function test_uninstall_without_vendor_sends_nothing(): void {
+		$dir = trailingslashit( get_temp_dir() ) . 'einv-no-vendor-' . wp_generate_password( 8, false );
+		wp_mkdir_p( $dir );
+		update_option( Uninstaller::CREDENTIALS_OPTION, array( 'matbao' => 'v1.fake' ), false );
+		$requests = array();
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$requests ) {
+				$requests[] = $url;
+				return $pre;
+			},
+			10,
+			3
+		);
+
+		UninstallEntry::run( $dir );
+
+		rmdir( $dir ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- own empty temp dir.
+		$this->assertFalse( get_option( Uninstaller::CREDENTIALS_OPTION ) );
+		$this->assertSame( array(), $requests );
+		$this->assertFalse( class_exists( 'Sentry\\ClientBuilder', false ) );
 	}
 
 	/**
