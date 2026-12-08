@@ -18,6 +18,7 @@ use LTTech\EinvoiceMatbao\Matbao\TemplateCache;
 use LTTech\EinvoiceMatbao\Monitoring\CaughtFailure;
 use LTTech\EinvoiceMatbao\Monitoring\FailureDetail;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\RequestTracing;
 use LTTech\EinvoiceMatbao\Settings;
 use WC_Order;
 
@@ -109,6 +110,16 @@ final class DraftInvoiceWorkflow {
 	 * @param WC_Order|null $order    Order, when WooCommerce passes it.
 	 */
 	public static function on_order_completed( int $order_id, ?WC_Order $order = null ): void {
+		RequestTracing::measure( 'woocommerce_order_status_completed', static fn() => self::reserve_completed_order( $order_id, $order ) );
+	}
+
+	/**
+	 * Body of on_order_completed(), inside its request path measurement.
+	 *
+	 * @param int           $order_id Order ID.
+	 * @param WC_Order|null $order    Order, when WooCommerce passes it.
+	 */
+	private static function reserve_completed_order( int $order_id, ?WC_Order $order ): void {
 		$order ??= wc_get_order( $order_id );
 		if ( ! $order instanceof WC_Order ) {
 			return;

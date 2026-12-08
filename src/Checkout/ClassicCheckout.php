@@ -15,6 +15,7 @@ use LTTech\EinvoiceMatbao\Buyer\BuyerType;
 use LTTech\EinvoiceMatbao\Encryption;
 use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
 use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
+use LTTech\EinvoiceMatbao\Monitoring\RequestTracing;
 use WC_Checkout;
 use WC_Order;
 use WP_Error;
@@ -154,7 +155,9 @@ final class ClassicCheckout {
 		// the intentional exception is thrown outside it, so it is neither reported nor sent.
 		$invalid = HookGuard::run(
 			'woocommerce_checkout_create_order',
-			static function () use ( $order, $data ): ?string {
+			static fn(): ?string => RequestTracing::measure(
+				'woocommerce_checkout_create_order',
+				static function () use ( $order, $data ): ?string {
 				$store = new BuyerRequestStore();
 				if ( ! self::requested() ) {
 					$store->clear( $order );
@@ -170,7 +173,8 @@ final class ClassicCheckout {
 
 				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 				return null;
-			},
+				}
+			),
 			static fn(): array => array_merge( OrderRedaction::values_for_order( $order ), self::posted_buyer_values(), self::billing_values( $data ) )
 		);
 

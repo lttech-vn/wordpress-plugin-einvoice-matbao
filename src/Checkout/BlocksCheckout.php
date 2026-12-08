@@ -15,6 +15,7 @@ use LTTech\EinvoiceMatbao\Buyer\BuyerRules;
 use LTTech\EinvoiceMatbao\Encryption;
 use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
 use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
+use LTTech\EinvoiceMatbao\Monitoring\RequestTracing;
 use WC_Order;
 use WP_REST_Request;
 
@@ -152,7 +153,9 @@ final class BlocksCheckout {
 		// the intentional RouteException is thrown outside it, so it is neither reported nor sent.
 		$invalid = HookGuard::run(
 			self::STORE_HOOK,
-			static function () use ( $order, $data ): ?string {
+			static fn(): ?string => RequestTracing::measure(
+				self::STORE_HOOK,
+				static function () use ( $order, $data ): ?string {
 				$store = new BuyerRequestStore();
 				if ( true !== ( $data['request_invoice'] ?? null ) ) {
 					$store->clear( $order );
@@ -179,7 +182,8 @@ final class BlocksCheckout {
 
 				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 				return null;
-			},
+				}
+			),
 			static function () use ( $order, $data ): array {
 				$posted = array( $data['business_name'] ?? null, $data['tax_code'] ?? null, $data['id_number'] ?? null );
 

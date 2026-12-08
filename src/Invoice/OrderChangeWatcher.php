@@ -10,6 +10,7 @@ namespace LTTech\EinvoiceMatbao\Invoice;
 use LTTech\EinvoiceMatbao\Buyer\BuyerSnapshotter;
 use LTTech\EinvoiceMatbao\Monitoring\CaughtFailure;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\RequestTracing;
 use LTTech\EinvoiceMatbao\Settings;
 use WC_Order;
 
@@ -91,7 +92,7 @@ final class OrderChangeWatcher {
 		self::$queued = array();
 		foreach ( $order_ids as $order_id ) {
 			try {
-				self::check( $order_id );
+				RequestTracing::measure( 'woocommerce_update_order', static fn() => self::check( $order_id ) );
 			} catch ( \Throwable $failure ) {
 				// A failing check must not break the save that triggered it; only the class is logged.
 				error_log( 'einvoice-matbao: order change check failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
