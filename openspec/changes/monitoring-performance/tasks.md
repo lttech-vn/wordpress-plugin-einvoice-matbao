@@ -2,13 +2,13 @@
 
 Blocked by: none
 
-- [ ] 1.1 Thêm `MetricAttributes` (`src/Monitoring/MetricAttributes.php`): allowlist key và tập giá trị đóng (`error_code` theo `InvoiceErrorCode`, `endpoint` theo `MatbaoClient::ENDPOINTS`, `status_class`, `hook` theo hằng action của plugin), giá trị lạ → `other`, kết quả qua `Redactor::text()`; test đơn vị cho từng scenario của `Metric attribute values`
-- [ ] 1.2 Thêm hằng public `MatbaoClient::ENDPOINTS` (5 path) và dùng nó trong các lời gọi hiện có
-- [ ] 1.3 Mở rộng `Backend` với `metric()`, `set_transaction_data()`, `discard_deferred()`, `begin_send_budget()` và tham số `bool $deferred` cho `start_transaction()`; cập nhật mọi implementation test của `Backend`
-- [ ] 1.4 `MetricBuffer` (`src/Monitoring/MetricBuffer.php`) và `SentryBackend::metric()`: dựng `CounterMetric`/`DistributionMetric` với trace ID/span ID hiện tại, attribute `sentry.environment`, `sentry.release`, `site` + `MetricAttributes::normalize()`, buffer tối đa 100, gắn cờ `deferred` khi transaction đang mở là `deferred`; `flush()` gửi log rồi metric không `deferred`; `has_pending()` tính cả metric và transaction `deferred`; thêm file mới vào `SdkBoundaryTest::ALLOWED`
-- [ ] 1.5 `DeferredTransactions` (`src/Monitoring/DeferredTransactions.php`) và `SentryBackend`: transaction `deferred` (`setSampled(true)`, lúc đóng giữ `(tx, end timestamp, known)` tối đa 10), `send_deferred()` gửi metric `deferred` rồi finish từng transaction với end timestamp đã lưu và span hub trỏ về nó, `discard_deferred()` bỏ transaction và metric `deferred`; `set_transaction_data()` ghi vào trace context data; `begin_send_budget()` no-op (nối ở 6.1)
-- [ ] 1.6 `Monitor`: `metric()`, `set_transaction_data()`, `has_open_transaction()`, `start_transaction( …, bool $deferred = false )`; khi tắt không nạp SDK
-- [ ] 1.7 Thêm `SentrySink::metrics()` (items `trace_metric`) và test tích hợp với `SentrySink`: envelope `trace_metric` (header, item, attribute), metric không có `user.*`/`server.address`, metric khi tắt không nạp SDK, metric trong context đơn bị che giá trị người mua
+- [x] 1.1 Thêm `MetricAttributes` (`src/Monitoring/MetricAttributes.php`): allowlist key và tập giá trị đóng (`error_code` theo `InvoiceErrorCode`, `endpoint` theo `MatbaoClient::ENDPOINTS`, `status_class`, `hook` theo hằng action của plugin), giá trị lạ → `other`, kết quả qua `Redactor::text()`; test đơn vị cho từng scenario của `Metric attribute values`
+- [x] 1.2 Thêm hằng public `MatbaoClient::ENDPOINTS` (5 path) và dùng nó trong các lời gọi hiện có
+- [x] 1.3 Mở rộng `Backend` với `metric()`, `set_transaction_data()`, `discard_deferred()`, `begin_send_budget()` và tham số `bool $deferred` cho `start_transaction()`; cập nhật mọi implementation test của `Backend`
+- [x] 1.4 `MetricBuffer` (`src/Monitoring/MetricBuffer.php`) và `SentryBackend::metric()`: dựng `CounterMetric`/`DistributionMetric` với trace ID/span ID hiện tại, attribute `sentry.environment`, `sentry.release`, `site` + `MetricAttributes::normalize()`, buffer tối đa 100, gắn cờ `deferred` khi transaction đang mở là `deferred`; `flush()` gửi log rồi metric không `deferred`; `has_pending()` tính cả metric và transaction `deferred`; thêm file mới vào `SdkBoundaryTest::ALLOWED`
+- [x] 1.5 `DeferredTransactions` (`src/Monitoring/DeferredTransactions.php`) và `SentryBackend`: transaction `deferred` (`setSampled(true)`, lúc đóng giữ `(tx, end timestamp, known)` tối đa 10), `send_deferred()` gửi metric `deferred` rồi finish từng transaction với end timestamp đã lưu và span hub trỏ về nó, `discard_deferred()` bỏ transaction và metric `deferred`; `set_transaction_data()` ghi vào trace context data; `begin_send_budget()` no-op (nối ở 6.1)
+- [x] 1.6 `Monitor`: `metric()`, `set_transaction_data()`, `has_open_transaction()`, `start_transaction( …, bool $deferred = false )`; khi tắt không nạp SDK
+- [x] 1.7 Thêm `SentrySink::metrics()` (items `trace_metric`) và test tích hợp với `SentrySink`: envelope `trace_metric` (header, item, attribute), metric không có `user.*`/`server.address`, metric khi tắt không nạp SDK, metric trong context đơn bị che giá trị người mua
 
 ## 2. Database spans and SQL shape
 
