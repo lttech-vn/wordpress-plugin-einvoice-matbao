@@ -1,6 +1,6 @@
 <?php
 /**
- * Transactions and the recovery cron monitor for the plugin's Action Scheduler actions.
+ * Transactions and the cron monitors (recovery sweep, status sync) for the plugin's Action Scheduler actions.
  *
  * @package EinvoiceMatbao
  */
@@ -10,10 +10,11 @@ namespace LTTech\EinvoiceMatbao\Monitoring;
 use ActionScheduler;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
+use LTTech\EinvoiceMatbao\Invoice\MatbaoStatusSync;
 
 /**
  * Opens a `queue.task` transaction named after the hook for every action of the plugin's group,
- * and sends `in_progress` then `ok`/`error` check-ins around the recovery sweep.
+ * and sends `in_progress` then `ok`/`error` check-ins around the recovery sweep and the status sync.
  *
  * Runs are tracked by action ID from `action_scheduler_begin_execute` (fired only once the
  * runner accepted the pending action, unlike `before_execute`) to `after_execute`,
@@ -35,7 +36,7 @@ final class ActionSchedulerTracing {
 	/**
 	 * Runs in progress by action ID.
 	 *
-	 * @var array<int, array{recovery: bool, check_in: string|null, started: float, hook: string, order_id: int|null}>
+	 * @var array<int, array{job: string|null, check_in: string|null, started: float, hook: string, order_id: int|null}>
 	 */
 	private array $runs = array();
 
@@ -73,14 +74,14 @@ final class ActionSchedulerTracing {
 
 			Monitor::begin_unit();
 			$hook     = $action->get_hook();
-			$recovery = DraftInvoiceWorkflow::RECOVERY_ACTION === $hook;
+			$job      = self::job_of( $hook );
 			$first    = $action->get_args()[0] ?? null;
 			$order_id = is_int( $first ) && $first > 0 ? $first : null;
 			Monitor::start_transaction( $hook, self::OP );
 			$this->record_queue_data( $action, $hook, $order_id );
 			$this->runs[ (int) $action_id ] = array(
-				'recovery' => $recovery,
-				'check_in' => $recovery ? Monitor::check_in( 'in_progress' ) : null,
+				'job'      => $job,
+				'check_in' => null === $job ? null : Monitor::check_in( 'in_progress', null, null, $job ),
 				'started'  => microtime( true ),
 				'hook'     => $hook,
 				'order_id' => $order_id,
@@ -88,6 +89,19 @@ final class ActionSchedulerTracing {
 		} catch ( \Throwable $failure ) {
 			InternalFailure::report( $failure );
 		}
+	}
+
+	/**
+	 * Cron monitor the hook reports to, or null for hooks without one (the status sync retry included).
+	 *
+	 * @param string $hook Action hook.
+	 */
+	private static function job_of( string $hook ): ?string {
+		return match ( $hook ) {
+			DraftInvoiceWorkflow::RECOVERY_ACTION => MonitorSlug::RECOVERY,
+			MatbaoStatusSync::ACTION => MonitorSlug::STATUS_SYNC,
+			default => null,
+		};
 	}
 
 	/**
@@ -212,8 +226,8 @@ final class ActionSchedulerTracing {
 		$run = $this->runs[ $action_id ];
 		unset( $this->runs[ $action_id ] );
 
-		if ( $run['recovery'] ) {
-			Monitor::check_in( $succeeded ? 'ok' : 'error', $run['check_in'], microtime( true ) - $run['started'] );
+		if ( null !== $run['job'] ) {
+			Monitor::check_in( $succeeded ? 'ok' : 'error', $run['check_in'], microtime( true ) - $run['started'], $run['job'] );
 		}
 		Monitor::finish_transaction( $succeeded ? 'ok' : 'internal_error' );
 	}

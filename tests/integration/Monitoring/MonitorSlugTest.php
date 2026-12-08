@@ -22,6 +22,25 @@ final class MonitorSlugTest extends TestCase {
 		);
 	}
 
+	public function test_status_sync_slug(): void {
+		$this->assertSame(
+			'einvoice-matbao-status-sync-shop-example-' . substr( sha1( 'shop.example.vn' ), 0, 8 ),
+			MonitorSlug::for_host( 'shop.example.vn', MonitorSlug::STATUS_SYNC )
+		);
+	}
+
+	public function test_status_sync_long_host_within_50(): void {
+		$slug = MonitorSlug::for_host( str_repeat( 'abcd.', 16 ), MonitorSlug::STATUS_SYNC );
+
+		$this->assertLessThanOrEqual( 50, strlen( $slug ) );
+		$this->assertMatchesRegularExpression( '/^einvoice-matbao-status-sync-[a-z0-9-]+-[0-9a-f]{8}$/', $slug );
+	}
+
+	public function test_recovery_slug_unchanged(): void {
+		$this->assertSame( MonitorSlug::for_host( 'shop.example.vn' ), MonitorSlug::for_host( 'shop.example.vn', MonitorSlug::RECOVERY ) );
+		$this->assertSame( 'einvoice-matbao-recovery-shop-example-vn-' . substr( sha1( 'shop.example.vn' ), 0, 8 ), MonitorSlug::for_host( 'shop.example.vn' ) );
+	}
+
 	public function test_collision_is_avoided(): void {
 		$this->assertNotSame( MonitorSlug::for_host( 'a.b.example' ), MonitorSlug::for_host( 'a-b.example' ) );
 	}

@@ -31,17 +31,35 @@ final class Monitor {
 	);
 
 	/**
-	 * Recovery cron monitor schedule; see design D4.
+	 * Cron monitor schedules by job; see design D4 and D8.
 	 */
-	private const CHECK_IN_SCHEDULE = array(
-		'interval'                => 15,
-		'unit'                    => 'minute',
-		'checkin_margin'          => 15,
-		'max_runtime'             => 10,
-		'timezone'                => 'UTC',
-		'failure_issue_threshold' => 2,
-		'recovery_threshold'      => 1,
+	private const CHECK_IN_SCHEDULES = array(
+		MonitorSlug::RECOVERY    => array(
+			'interval'                => 15,
+			'unit'                    => 'minute',
+			'checkin_margin'          => 15,
+			'max_runtime'             => 10,
+			'timezone'                => 'UTC',
+			'failure_issue_threshold' => 2,
+			'recovery_threshold'      => 1,
+		),
+		MonitorSlug::STATUS_SYNC => array(
+			'interval'                => 1,
+			'unit'                    => 'hour',
+			'checkin_margin'          => 30,
+			'max_runtime'             => 20,
+			'timezone'                => 'UTC',
+			'failure_issue_threshold' => 2,
+			'recovery_threshold'      => 1,
+		),
 	);
+
+	/**
+	 * Host the cron monitor slugs derive from.
+	 *
+	 * @var string
+	 */
+	private static string $site = '';
 
 	/**
 	 * Backend of this request; null until resolved.
@@ -78,13 +96,6 @@ final class Monitor {
 	 * @var int
 	 */
 	private static int $transaction_depth = 0;
-
-	/**
-	 * Monitor slug of this site.
-	 *
-	 * @var string
-	 */
-	private static string $slug = '';
 
 	/**
 	 * Known personal values of the enclosing with_order_context() calls, innermost last; null
@@ -405,15 +416,24 @@ final class Monitor {
 	}
 
 	/**
-	 * Sends a check-in for the recovery cron monitor of this site.
+	 * Sends a check-in for a cron monitor of this site.
 	 *
 	 * @param string      $status   `in_progress`, `ok` or `error`.
 	 * @param string|null $id       ID returned by the `in_progress` check-in.
 	 * @param float|null  $duration Run time in seconds.
+	 * @param string      $job      `MonitorSlug::RECOVERY` or `MonitorSlug::STATUS_SYNC`.
 	 * @return string|null Check-in ID.
 	 */
-	public static function check_in( string $status, ?string $id = null, ?float $duration = null ): ?string {
-		return self::capture( static fn( Backend $backend ): ?string => $backend->check_in( self::$slug, $status, $id, $duration, self::CHECK_IN_SCHEDULE ) );
+	public static function check_in( string $status, ?string $id = null, ?float $duration = null, string $job = MonitorSlug::RECOVERY ): ?string {
+		return self::capture(
+			static fn( Backend $backend ): ?string => $backend->check_in(
+				MonitorSlug::for_host( self::$site, $job ),
+				$status,
+				$id,
+				$duration,
+				self::CHECK_IN_SCHEDULES[ $job ]
+			)
+		);
 	}
 
 	/**
@@ -597,7 +617,7 @@ final class Monitor {
 		self::$backend  = null;
 		self::$resolved = false;
 		self::$active   = null;
-		self::$slug     = '';
+		self::$site     = '';
 		self::owner()->reset();
 	}
 
@@ -617,7 +637,7 @@ final class Monitor {
 		self::$transaction_depth = 0;
 		self::$order_contexts    = array();
 		self::$failure_details   = array();
-		self::$slug              = null === $b ? '' : MonitorSlug::for_host( MonitoringConfig::current()->site );
+		self::$site              = null === $b ? '' : MonitoringConfig::current()->site;
 		self::owner()->reset();
 	}
 
@@ -689,7 +709,7 @@ final class Monitor {
 				return null;
 			}
 
-			self::$slug    = MonitorSlug::for_host( $config->site );
+			self::$site    = $config->site;
 			self::$backend = new SentryBackend( $config, new Scrubber() );
 			add_action( 'shutdown', array( self::class, 'flush_at_shutdown' ), PHP_INT_MAX );
 		} catch ( \Throwable $failure ) {
