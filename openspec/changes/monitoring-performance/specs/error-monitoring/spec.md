@@ -105,7 +105,7 @@ Khi giám sát bật, hệ thống SHALL gửi qua client riêng của plugin, k
 - **THEN** server nhận metric `einvoice.invoice.created` giá trị 1
 
 #### Scenario: Failure counted by error code
-- **WHEN** create-invoice trả HTTP 503 và hóa đơn được ghi lỗi `matbao_http`
+- **WHEN** create-invoice trả HTTP 400 và hóa đơn được ghi lỗi `matbao_http`
 - **THEN** server nhận metric `einvoice.invoice.failed` với attribute `error_code` = `matbao_http`
 
 #### Scenario: Metrics while off
