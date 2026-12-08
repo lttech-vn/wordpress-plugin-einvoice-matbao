@@ -7,7 +7,6 @@
 
 namespace LTTech\EinvoiceMatbao\Monitoring;
 
-use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 
 /**
@@ -55,23 +54,9 @@ final class AdminFailure {
 			return;
 		}
 		if ( ! $is_matbao ) {
-			Monitor::with_known_values( self::webhook_values( ... ), $send );
+			Monitor::with_known_values( LarkRedaction::values( ... ), $send );
 			return;
 		}
 		$send();
-	}
-
-	/**
-	 * Webhook URL, its path and the secret, masked in case Lark echoes them in an error message.
-	 *
-	 * @return list<string>
-	 */
-	private static function webhook_values(): array {
-		$webhook = ( new CredentialStore() )->lark();
-		if ( null === $webhook ) {
-			return array();
-		}
-
-		return array( $webhook->webhook_url, (string) wp_parse_url( $webhook->webhook_url, PHP_URL_PATH ), $webhook->secret );
 	}
 }
