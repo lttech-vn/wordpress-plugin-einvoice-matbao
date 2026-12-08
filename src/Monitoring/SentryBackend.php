@@ -16,8 +16,6 @@ use Sentry\EventType;
 use Sentry\HttpClient\HttpClientInterface;
 use Sentry\Logs\Log;
 use Sentry\Logs\LogLevel;
-use Sentry\Metrics\Types\CounterMetric;
-use Sentry\Metrics\Types\DistributionMetric;
 use Sentry\MonitorConfig;
 use Sentry\MonitorSchedule;
 use Sentry\MonitorScheduleUnit;
@@ -34,7 +32,6 @@ use Sentry\Tracing\DynamicSamplingContext;
 use Sentry\Tracing\TraceId;
 use Sentry\Tracing\Transaction;
 use Sentry\Tracing\TransactionContext;
-use Sentry\Unit;
 
 /**
  * Owns a private Sentry client and Hub. Nothing here reads or replaces the SDK's global hub
@@ -426,26 +423,19 @@ final class SentryBackend implements Backend {
 	 * @throws InvalidArgumentException For an unknown type or unit.
 	 */
 	public function metric( string $type, string $name, float $value, string $unit, array $attrs, array $known ): void {
-		if ( '' !== $unit && ! method_exists( Unit::class, $unit ) ) {
-			throw new InvalidArgumentException( 'Unknown metric unit.' );
-		}
-
 		$this->remember( $known );
 		$this->metric_known = self::union( $this->metric_known, $known );
-		$redactor           = $this->redactor->with_known_values( $known );
-		$trace_id           = new TraceId( $this->trace_id() );
-		$span_id            = $this->span_id();
-		$attributes         = array(
-			'sentry.release'     => $this->config->release,
-			'sentry.environment' => $this->config->environment,
-			'site'               => $this->config->site,
-		) + MetricAttributes::normalize( $attrs, $redactor );
-		$sdk_unit           = '' === $unit ? null : Unit::{$unit}();
-		$metric             = match ( $type ) {
-			'counter'      => new CounterMetric( $name, $value, $trace_id, $span_id, $attributes, microtime( true ), $sdk_unit ),
-			'distribution' => new DistributionMetric( $name, $value, $trace_id, $span_id, $attributes, microtime( true ), $sdk_unit ),
-			default        => throw new InvalidArgumentException( 'Unknown metric type.' ),
-		};
+		$metric             = MetricFactory::build(
+			$type,
+			$name,
+			$value,
+			$unit,
+			$attrs,
+			$this->redactor->with_known_values( $known ),
+			$this->config,
+			new TraceId( $this->trace_id() ),
+			$this->span_id()
+		);
 
 		$this->metrics->add( $metric, null !== $this->transaction && $this->transaction_deferred );
 	}

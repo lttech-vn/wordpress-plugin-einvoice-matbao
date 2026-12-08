@@ -49,8 +49,9 @@
 | `Backend::begin_send_budget` | new | `begin_send_budget( float $seconds ): void` | no |
 | `Backend::has_pending` | modified | true khi còn log, metric hoặc transaction `deferred` | no |
 | `Backend::flush` | modified | gửi log rồi metric không `deferred`; KHÔNG gửi transaction `deferred` | no |
+| `MetricFactory::build` | new | `static build( string $type, string $name, float $value, string $unit, array $attrs, Redactor $redactor, MonitoringConfig $config, TraceId $trace_id, SpanId $span_id ): Metric`; ném `InvalidArgumentException` khi type/unit lạ; thêm vào `SdkBoundaryTest::ALLOWED` | no |
 | `MetricBuffer` | new | `add( Metric $metric, bool $deferred ): void` (giữ 100 mới nhất); `take( bool $deferred ): list<Metric>`; `drop_deferred(): void`; `is_empty(): bool` | no |
-| `DeferredTransactions` | new | `hold( Transaction $tx, float $end, list<string> $known ): bool` (false khi đã đủ 10); `take(): list<array{tx: Transaction, end: float, known: list<string>}>`; `clear(): void`; `is_empty(): bool` | no |
+| `DeferredTransactions` | new | `hold( Transaction $tx, float $end, array<int, string> $known ): bool` (false khi đã đủ 10); `take(): list<array{tx: Transaction, end: float, known: array<int, string>}>` (`array<int, string>` thay `list<string>` vì phpcs từ chối `list<>` trong docblock tham số); `clear(): void`; `is_empty(): bool` | no |
 | `SentryBackend::__construct` | modified | `__construct( MonitoringConfig $config, Redactor $redactor, ?HttpClientInterface $http = null, ?SendBudget $budget = null )` | no |
 | `Monitor::start_transaction` | modified | `start_transaction( string $name, string $op, bool $deferred = false ): void` | no |
 | `Monitor::metric` | new | `metric( string $type, string $name, float $value, string $unit = '', array $attrs = array() ): void` | no |

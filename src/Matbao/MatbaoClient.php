@@ -18,16 +18,21 @@ use LTTech\EinvoiceMatbao\Monitoring\TransportErrorData;
  */
 final class MatbaoClient {
 
+	public const ENDPOINT_LOGIN          = '/api/auth/login';
+	public const ENDPOINT_TEMPLATES      = '/api/invoice/templates';
+	public const ENDPOINT_CREATE_INVOICE = '/api/invoice/create-invoice';
+	public const ENDPOINT_DETAIL_BATCH   = '/api/invoice/invoice-detail-batch';
+	public const ENDPOINT_DOWNLOAD       = '/api/invoice/download-invoice';
+
 	/**
 	 * Every Mat Bao path the client calls (without query); the closed endpoint set of the request metric.
-	 * Order: login, templates, create-invoice, invoice-detail-batch, download-invoice.
 	 */
 	public const ENDPOINTS = array(
-		'/api/auth/login',
-		'/api/invoice/templates',
-		'/api/invoice/create-invoice',
-		'/api/invoice/invoice-detail-batch',
-		'/api/invoice/download-invoice',
+		self::ENDPOINT_LOGIN,
+		self::ENDPOINT_TEMPLATES,
+		self::ENDPOINT_CREATE_INVOICE,
+		self::ENDPOINT_DETAIL_BATCH,
+		self::ENDPOINT_DOWNLOAD,
 	);
 
 	private const TOKEN_TRANSIENT_PREFIX = 'einvoice_matbao_token_';
@@ -88,7 +93,7 @@ final class MatbaoClient {
 	 * @throws MatbaoError When the call fails.
 	 */
 	public function templates( int $year ): array {
-		$data = $this->authorized( 'GET', self::ENDPOINTS[1] . '?year=' . $year );
+		$data = $this->authorized( 'GET', self::ENDPOINT_TEMPLATES . '?year=' . $year );
 
 		if ( ! is_array( $data ) ) {
 			throw new MatbaoError( MatbaoError::KIND_API, 'Unexpected templates response.' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text, escaped where rendered (Admin\Fragment).
@@ -110,7 +115,7 @@ final class MatbaoClient {
 	public function create_invoice( array $invoice ): string {
 		// The demo answers an item rejection (e.g. 305) with envelope `success` false and `errorCode` 201;
 		// the item carries the real code, so the item list is read whatever the envelope says.
-		$data = $this->authorized( 'POST', self::ENDPOINTS[2], array( $invoice ), true );
+		$data = $this->authorized( 'POST', self::ENDPOINT_CREATE_INVOICE, array( $invoice ), true );
 
 		$item = is_array( $data ) && is_array( $data[0] ?? null ) ? array_change_key_case( $data[0], CASE_LOWER ) : null;
 		if ( null === $item ) {
@@ -160,7 +165,7 @@ final class MatbaoClient {
 		try {
 			$data = $this->authorized(
 				'POST',
-				self::ENDPOINTS[3],
+				self::ENDPOINT_DETAIL_BATCH,
 				array(
 					'loai'     => 1,
 					'mauSo'    => $form,
@@ -199,7 +204,7 @@ final class MatbaoClient {
 	public function download_invoice_pdf( string $invoice_id, string $lookup_code ): string {
 		$data = $this->authorized(
 			'POST',
-			self::ENDPOINTS[4],
+			self::ENDPOINT_DOWNLOAD,
 			array(
 				'MaTraCuu' => $lookup_code,
 				'MaSoHDon' => $invoice_id,
@@ -274,7 +279,7 @@ final class MatbaoClient {
 
 		$data = $this->request(
 			'POST',
-			self::ENDPOINTS[0],
+			self::ENDPOINT_LOGIN,
 			array(
 				'MST'    => $this->credentials->mst,
 				'TDNhap' => $this->credentials->username,

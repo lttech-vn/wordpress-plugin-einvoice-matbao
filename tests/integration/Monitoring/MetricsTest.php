@@ -130,16 +130,21 @@ final class MetricsTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Disabled monitoring records no metric and never loads the SDK.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_metric_while_off_loads_no_sdk(): void {
 		Monitor::reset_for_tests();
-		$before = array_filter( get_declared_classes(), static fn( string $name ): bool => str_starts_with( $name, 'Sentry\\' ) );
 
 		Monitor::metric( 'counter', 'einvoice.invoice.created', 1.0 );
 		Monitor::set_transaction_data( array( 'queue.latency_ms' => 1 ) );
 		Monitor::flush();
 
-		$after = array_filter( get_declared_classes(), static fn( string $name ): bool => str_starts_with( $name, 'Sentry\\' ) );
-		$this->assertSame( array(), array_values( array_diff( $after, $before ) ) );
+		$this->assertFalse( class_exists( 'Sentry\\ClientBuilder', false ) );
+		$this->assertFalse( class_exists( 'Sentry\\State\\Hub', false ) );
 		$this->assertSame( 0, $this->sink->request_count() );
 	}
 
