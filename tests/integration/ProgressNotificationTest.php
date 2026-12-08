@@ -311,6 +311,24 @@ final class ProgressNotificationTest extends InvoiceWorkflowTestCase {
 		$this->assertStringNotContainsString( basename( (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH ) ), (string) wp_json_encode( $events ) );
 	}
 
+	public function test_lark_failure_echoing_secret_is_masked_everywhere(): void {
+		$this->enable_monitoring();
+		$this->notify( true, false );
+		$this->fake_create_invoice_ok();
+		$hook_id = basename( (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH ) );
+		$this->http->respond_json( $this->lark_route(), 400, array( 'msg' => 'bad ' . $hook_id . ' secret=' . self::LARK_SECRET ) );
+		$this->completed_order();
+
+		self::error_log_of( fn() => $this->run_progress() );
+		Monitor::flush();
+
+		$this->assertNotEmpty( $this->sink->events() );
+		foreach ( $this->sink->raw_bodies() as $body ) {
+			$this->assertStringNotContainsString( self::LARK_SECRET, $body );
+			$this->assertStringNotContainsString( $hook_id, $body );
+		}
+	}
+
 	public function test_queue_failure_keeps_draft(): void {
 		$this->notify( true, false );
 		$this->fake_create_invoice_ok();

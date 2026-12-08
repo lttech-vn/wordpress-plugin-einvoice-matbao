@@ -45,6 +45,21 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'flush' ), $calls->getArrayCopy() );
 	}
 
+	public function test_throwing_finish_still_flushes(): void {
+		$calls = new ArrayObject();
+		Monitor::reset_for_tests(
+			$this->backend( $calls, true ),
+			static function (): void {
+				throw new \RuntimeException( 'finish failed' );
+			}
+		);
+
+		$log = self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
+
+		$this->assertSame( array( 'flush' ), $calls->getArrayCopy() );
+		$this->assertStringContainsString( 'monitoring failed (RuntimeException)', $log );
+	}
+
 	public function test_nothing_pending_does_not_finish(): void {
 		$calls = new ArrayObject();
 		Monitor::reset_for_tests( $this->backend( $calls, false ), static fn() => $calls->append( 'finish' ) );

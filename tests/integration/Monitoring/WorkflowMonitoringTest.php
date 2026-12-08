@@ -18,7 +18,6 @@ use LTTech\EinvoiceMatbao\Lark\LarkWebhook;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
-use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\LarkFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
@@ -228,7 +227,7 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 		$this->with_encryption_key();
 		( new CredentialStore() )->save_lark( new LarkWebhook( self::LARK_WEBHOOK, self::LARK_SECRET ) );
 		$lark_route = 'POST ' . (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH );
-		$this->http->respond_json( $lark_route, 500, array( 'msg' => 'boom ' . self::LARK_WEBHOOK ) );
+		$this->http->respond_json( $lark_route, 500, array( 'msg' => 'boom ' . self::LARK_WEBHOOK . ' secret=' . self::LARK_SECRET . ' hook=' . basename( (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH ) ) ) );
 		$this->configure_matbao();
 		$this->http->respond_json( self::CREATE_ROUTE, 400, array( 'message' => 'Sai dữ liệu' ) );
 		$this->complete_and_run( $this->new_order() );
