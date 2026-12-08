@@ -12,13 +12,11 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
-use LTTech\EinvoiceMatbao\Settings;
-use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
+use LTTech\EinvoiceMatbao\Monitoring\AdminFailure;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
 use WC_Order;
-use WP_Error;
 use WP_REST_Response;
 
 /**
@@ -160,11 +158,21 @@ final class AdminFailureEventTest extends InvoiceWorkflowTestCase {
 
 	public function test_buyer_address_redacted(): void {
 		$invoice = $this->invoice();
-		$this->fail_lookup( 500, 'bad address ' . self::ADDRESS );
+		$this->http->respond_json(
+			self::LOOKUP_ROUTE,
+			400,
+			array(
+				'errorCode' => 400,
+				'message'   => 'Dia chi ' . self::ADDRESS . ' khong hop le',
+				'success'   => false,
+			)
+		);
 		$this->monitor();
 
-		$this->check( $invoice );
+		$response = $this->check( $invoice );
 
+		// The admin sees Mat Bao's message, so the exception message really carries the address.
+		$this->assertStringContainsString( self::ADDRESS, $this->html( $response ) );
 		$this->assertCount( 1, $this->admin_events() );
 		foreach ( $this->sink->raw_bodies() as $body ) {
 			$this->assertStringNotContainsString( self::ADDRESS, $body );
@@ -178,13 +186,15 @@ final class AdminFailureEventTest extends InvoiceWorkflowTestCase {
 			200,
 			array(
 				'code' => 19021,
-				'msg'  => 'sign match fail',
+				'msg'  => self::lark_echo(),
 			)
 		);
 		$this->monitor();
 
-		$this->htmx( 'POST', '/settings/lark/test' );
+		$response = $this->htmx( 'POST', '/settings/lark/test' );
 
+		// Lark's message reaches the exception, so the absence checks below can bite.
+		$this->assertStringContainsString( self::LARK_SECRET, $this->html( $response ) );
 		$events = $this->admin_events();
 		$this->assertCount( 1, $events );
 		$this->assertSame( 'settings.test_lark', $events[0]['tags']['route'] );
@@ -197,26 +207,26 @@ final class AdminFailureEventTest extends InvoiceWorkflowTestCase {
 	}
 
 	/**
+	 * A Lark rejection that echoes the webhook and its secret back.
+	 */
+	private static function lark_echo(): string {
+		return 'bad hook ' . self::LARK_WEBHOOK . ' secret ' . self::LARK_SECRET;
+	}
+
+	/**
 	 * The seven admin route keys.
 	 *
 	 * @return array<string, array{0: string}>
 	 */
 	public static function routes(): array {
-		return array(
-			'check_status'           => array( 'invoices.check_status' ),
-			'resend_lost_draft'      => array( 'invoices.resend_lost_draft' ),
-			'resend_template_change' => array( 'invoices.resend_template_change' ),
-			'test_matbao'            => array( 'settings.test_matbao' ),
-			'list_templates'         => array( 'settings.list_templates' ),
-			'save_template'          => array( 'settings.save_template' ),
-			'test_lark'              => array( 'settings.test_lark' ),
-		);
+		return array_combine( AdminFailure::ROUTES, array_map( static fn( string $route ): array => array( $route ), AdminFailure::ROUTES ) );
 	}
 
 	/**
 	 * Fires the request of a route against a failing Mat Bao or Lark.
 	 *
 	 * @param string $route Route key.
+	 * @throws \InvalidArgumentException For an unknown route.
 	 */
 	private function fire( string $route ): void {
 		switch ( $route ) {
@@ -268,7 +278,7 @@ final class AdminFailureEventTest extends InvoiceWorkflowTestCase {
 				$this->monitor();
 				$this->htmx( 'POST', '/settings/template', array( 'template' => '1|C26TAT' ) );
 				return;
-			default:
+			case 'settings.test_lark':
 				$this->save_lark();
 				$this->http->respond_json(
 					'POST ' . (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH ),
@@ -280,6 +290,9 @@ final class AdminFailureEventTest extends InvoiceWorkflowTestCase {
 				);
 				$this->monitor();
 				$this->htmx( 'POST', '/settings/lark/test' );
+				return;
+			default:
+				throw new \InvalidArgumentException( 'Unknown route ' . $route ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- test.
 		}
 	}
 
