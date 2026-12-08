@@ -8,6 +8,7 @@
 namespace LTTech\EinvoiceMatbao\Tests\Integration\Monitoring;
 
 use LTTech\EinvoiceMatbao\Buyer\BuyerRequestStore;
+use LTTech\EinvoiceMatbao\Buyer\BuyerRules;
 use LTTech\EinvoiceMatbao\Checkout\BlocksCheckout;
 use LTTech\EinvoiceMatbao\Checkout\ClassicCheckout;
 use LTTech\EinvoiceMatbao\Monitoring\Backend;
@@ -58,6 +59,7 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 	public function tear_down(): void {
 		$_POST = array();
 		remove_all_filters( 'wc_order_statuses' );
+		remove_all_filters( 'woocommerce_order_query' );
 		$this->reset_monitoring();
 		$this->http->uninstall();
 		parent::tear_down();
@@ -77,8 +79,16 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 			 */
 			public string $failure = '';
 
+			/**
+			 * The exception thrown last.
+			 *
+			 * @var RuntimeException|null
+			 */
+			public ?RuntimeException $thrown = null;
+
 			public function update_meta_data( $key, $value, $meta_id = 0 ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- override keeps the parent signature.
-				throw new RuntimeException( $this->failure ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- test exception, never rendered.
+				$this->thrown = new RuntimeException( $this->failure );
+				throw $this->thrown; // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- test exception, never rendered.
 			}
 		};
 		$order->failure = $message;
@@ -182,8 +192,8 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 
 		$thrown = self::thrown_by( static fn() => BlocksCheckout::save_to_order( $order, self::blocks_request() ) );
 
-		$this->assertInstanceOf( RuntimeException::class, $thrown );
-		$this->assertSame( 'meta write failed', $thrown->getMessage() );
+		$this->assertNotNull( $order->thrown );
+		$this->assertSame( $order->thrown, $thrown );
 		$events = $this->hook_events();
 		$this->assertCount( 1, $events );
 		$this->assertSame( self::STORE, $events[0]['tags']['hook'] );
@@ -212,7 +222,7 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 		$thrown = self::thrown_by( static fn() => ClassicCheckout::save_to_order( $order, $data ) );
 
 		$this->assertSame( \Exception::class, $thrown::class );
-		$this->assertNotSame( 'must not be reached', $thrown->getMessage() );
+		$this->assertSame( esc_html( BuyerRules::messages()['tax_code'] ), $thrown->getMessage() );
 		Monitor::flush();
 		$this->assertSame( 0, $this->sink->request_count() );
 	}
@@ -231,7 +241,7 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 
 	public function test_checkout_exception_echoing_buyer_masked(): void {
 		$this->enable_monitoring();
-		$message = 'Cannot save ' . self::COMPANY . ' / ' . self::LAST . ' / ' . self::TAX_CODE;
+		$message = 'Cannot save ' . self::COMPANY . ' / ' . self::LAST . ' / ' . self::TAX_CODE . ' / 12 Nguyen Trai / 0901234567 / lan@example.vn';
 		$order   = self::failing_order( $message );
 
 		self::thrown_by( static fn() => BlocksCheckout::save_to_order( $order, self::blocks_request() ) );
@@ -239,9 +249,61 @@ final class HookFailureEventTest extends WP_UnitTestCase {
 		self::thrown_by( static fn() => ClassicCheckout::save_to_order( $order, $data ) );
 
 		$this->assertCount( 2, $this->hook_events() );
-		foreach ( array( self::COMPANY, self::LAST, self::TAX_CODE ) as $value ) {
+		// The e-mail is also caught by the pattern layer; the other values only by the known-values layer.
+		foreach ( array( self::COMPANY, self::LAST, self::TAX_CODE, '12 Nguyen Trai', '0901234567', 'lan@example.vn' ) as $value ) {
 			$this->assert_not_sent( $value );
 		}
+	}
+
+	public function test_classic_validate_failure_masks_posted_billing(): void {
+		$this->enable_monitoring();
+		$data = self::classic_post();
+		// BuyerRules::validate() fails on an unreadable hook object: a failing WP_Error stands in for it.
+		$errors                 = new class() extends \WP_Error {
+			public function add( $code, $message, $data = '' ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter -- override keeps the parent signature.
+				throw new RuntimeException( 'Rejected 12 Nguyen Trai Tran Thi Lan ' . HookFailureEventTest::COMPANY ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- test exception.
+			}
+		};
+		$_POST['einv_tax_code'] = '12';
+
+		$thrown = self::thrown_by( static fn() => ClassicCheckout::validate( $data, $errors ) );
+
+		$this->assertStringContainsString( '12 Nguyen Trai', $thrown->getMessage() );
+		$events = $this->hook_events();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'woocommerce_after_checkout_validation', $events[0]['tags']['hook'] );
+		foreach ( array( '12 Nguyen Trai', self::LAST, self::COMPANY ) as $value ) {
+			$this->assert_not_sent( $value );
+		}
+	}
+
+	public function test_eraser_failure_mid_order_masks_order_values(): void {
+		$this->enable_monitoring();
+		$order_id = wc_create_order()->get_id();
+		$failing  = new class( $order_id ) extends WC_Order {
+			public function save_meta_data(): void {
+				throw new RuntimeException( 'Cannot erase ' . HookFailureEventTest::COMPANY ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- test exception.
+			}
+		};
+		$failing->update_meta_data(
+			BuyerRequestStore::META_KEY,
+			(string) wp_json_encode(
+				array(
+					'type'          => 'business',
+					'business_name' => self::COMPANY,
+					'tax_code'      => self::TAX_CODE,
+				)
+			)
+		);
+		add_filter( 'woocommerce_order_query', static fn() => array( $failing ) );
+
+		$thrown = self::thrown_by( static fn() => BuyerPersonalData::erase( 'someone@example.vn', 1 ) );
+
+		$this->assertStringContainsString( self::COMPANY, $thrown->getMessage() );
+		$events = $this->hook_events();
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'wp_privacy_personal_data_erasers', $events[0]['tags']['hook'] );
+		$this->assert_not_sent( self::COMPANY );
 	}
 
 	public function test_eraser_failure_masks_email(): void {

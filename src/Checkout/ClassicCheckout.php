@@ -137,7 +137,7 @@ final class ClassicCheckout {
 					$errors->add( 'einvoice_buyer_' . $key, $message );
 				}
 			},
-			static fn(): array => self::posted_buyer_values()
+			static fn(): array => array_merge( self::posted_buyer_values(), self::billing_values( $data ) )
 		);
 	}
 
@@ -171,12 +171,32 @@ final class ClassicCheckout {
 				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 				return null;
 			},
-			static fn(): array => array_merge( OrderRedaction::values_for_order( $order ), self::posted_buyer_values() )
+			static fn(): array => array_merge( OrderRedaction::values_for_order( $order ), self::posted_buyer_values(), self::billing_values( $data ) )
 		);
 
 		if ( null !== $invalid ) {
 			throw new \Exception( esc_html( $invalid ) );
 		}
+	}
+
+	/**
+	 * Billing values of the posted checkout data (the order is not saved yet), to mask in a failure report.
+	 *
+	 * @param array<string, mixed> $data Posted checkout data.
+	 * @return list<string>
+	 */
+	private static function billing_values( array $data ): array {
+		$values = array();
+		foreach ( array( 'first_name', 'last_name', 'company', 'phone', 'email', 'address_1', 'address_2', 'city', 'state' ) as $key ) {
+			$value = $data[ 'billing_' . $key ] ?? null;
+			if ( is_string( $value ) && '' !== trim( $value ) ) {
+				$values[] = trim( $value );
+			}
+		}
+		$input = self::input( $data );
+		array_push( $values, $input->full_name, $input->address );
+
+		return array_values( array_filter( $values, static fn( string $value ): bool => '' !== $value ) );
 	}
 
 	/**

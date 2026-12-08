@@ -39,7 +39,7 @@ final class OrderRestPrivacy {
 	 */
 	public static function filter_response( mixed $response ): mixed {
 		return HookGuard::run(
-			'woocommerce_rest_prepare_shop_order_object',
+			self::hook_name(), // The v4 filter has its own name.
 			static function () use ( $response ): mixed {
 				if ( ! $response instanceof WP_REST_Response ) {
 					return $response;
@@ -57,6 +57,15 @@ final class OrderRestPrivacy {
 			},
 			static fn(): array => self::order_values( $response )
 		);
+	}
+
+	/**
+	 * Name of the filter being applied, for the `hook` tag.
+	 */
+	private static function hook_name(): string {
+		$hook = current_filter();
+
+		return is_string( $hook ) ? $hook : 'woocommerce_rest_prepare_shop_order_object';
 	}
 
 	/**

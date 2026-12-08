@@ -17,6 +17,7 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\Redactor;
 use LTTech\EinvoiceMatbao\Invoice\Schema;
 use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\InternalFailure;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
 use WC_Order;
@@ -47,6 +48,13 @@ final class BuyerPersonalData {
 	 * Shorter values are not replaced in free text, so a 1-2 character value cannot wipe a message.
 	 */
 	private const MIN_SCRUB_LENGTH = 3;
+
+	/**
+	 * Personal values of the order being exported or erased; null when collecting them failed.
+	 *
+	 * @var list<string>|null
+	 */
+	private static ?array $tracked_values = array();
 
 	/**
 	 * Hooks the exporter and eraser. The eraser is registered at priority 5, before WooCommerce's
@@ -102,10 +110,12 @@ final class BuyerPersonalData {
 		return HookGuard::run(
 			'wp_privacy_personal_data_exporters',
 			static function () use ( $email_address, $page ): array {
-				$orders = self::orders_of( (string) $email_address, (int) $page );
-				$items  = array();
+				self::$tracked_values = array();
+				$orders               = self::orders_of( (string) $email_address, (int) $page );
+				$items                = array();
 
 				foreach ( $orders as $order ) {
+					self::track_order( $order );
 					$data = self::export_fields( $order );
 					if ( array() === $data ) {
 						continue;
@@ -124,7 +134,7 @@ final class BuyerPersonalData {
 					'done' => count( $orders ) < self::PAGE_SIZE,
 				);
 			},
-			static fn(): array => array( trim( (string) $email_address ) )
+			self::known_values( trim( (string) $email_address ) )
 		);
 	}
 
@@ -139,8 +149,9 @@ final class BuyerPersonalData {
 		return HookGuard::run(
 			'wp_privacy_personal_data_erasers',
 			static function () use ( $email_address, $page ): array {
-				$orders   = self::orders_of( (string) $email_address, (int) $page );
-				$response = array(
+				self::$tracked_values = array();
+				$orders               = self::orders_of( (string) $email_address, (int) $page );
+				$response             = array(
 					'items_removed'  => false,
 					'items_retained' => false,
 					'messages'       => array(),
@@ -148,6 +159,7 @@ final class BuyerPersonalData {
 				);
 
 				foreach ( $orders as $order ) {
+					self::track_order( $order ); // Before erase_order() deletes the meta the values come from.
 					$anonymized = false;
 					if ( self::erase_order( $order, $anonymized ) ) {
 						$response['items_removed'] = true;
@@ -164,7 +176,7 @@ final class BuyerPersonalData {
 
 				return $response;
 			},
-			static fn(): array => array( trim( (string) $email_address ) )
+			self::known_values( trim( (string) $email_address ) )
 		);
 	}
 
@@ -177,16 +189,8 @@ final class BuyerPersonalData {
 	 * @throws \Throwable The failure of the erase, unchanged after it was reported.
 	 */
 	public static function on_woocommerce_order_anonymized( $order ): void {
-		// The erase deletes the buyer meta the values come from, so they are read before it runs.
-		$known = static fn(): array => array();
-		if ( $order instanceof WC_Order && Monitor::is_active() ) {
-			try {
-				$values = OrderRedaction::values_for_order( $order );
-				$known  = static fn(): array => $values;
-			} catch ( \Throwable $failure ) {
-				// Fails closed: with_known_values() sees the failure and captures nothing unmasked.
-				$known = static fn(): array => throw $failure;
-			}
+		if ( $order instanceof WC_Order ) {
+			self::track_order( $order ); // The erase deletes the buyer meta the values come from, so read them first.
 		}
 
 		HookGuard::run(
@@ -196,8 +200,44 @@ final class BuyerPersonalData {
 					self::erase_order( $order );
 				}
 			},
-			$known
+			self::known_values()
 		);
+	}
+
+	/**
+	 * Remembers the personal values of the order being processed, for the failure report.
+	 * Only while monitoring is active; a collection failure is remembered as null (fail closed).
+	 *
+	 * @param WC_Order $order Order about to be exported or erased.
+	 */
+	private static function track_order( WC_Order $order ): void {
+		self::$tracked_values = array();
+		if ( ! Monitor::is_active() ) {
+			return;
+		}
+
+		try {
+			self::$tracked_values = OrderRedaction::values_for_order( $order );
+		} catch ( \Throwable $failure ) {
+			InternalFailure::report( $failure );
+			self::$tracked_values = null;
+		}
+	}
+
+	/**
+	 * Known values of a failure report: the given values plus those of the tracked order.
+	 *
+	 * @param string ...$extra Values known up front, such as the requested email.
+	 * @return \Closure Closure(): list<string>
+	 */
+	private static function known_values( string ...$extra ): \Closure {
+		return static function () use ( $extra ): array {
+			if ( null === self::$tracked_values ) {
+				throw new \RuntimeException( 'Order values unavailable.' );
+			}
+
+			return array_values( array_filter( array_merge( $extra, self::$tracked_values ), static fn( string $value ): bool => '' !== $value ) );
+		};
 	}
 
 	/**
