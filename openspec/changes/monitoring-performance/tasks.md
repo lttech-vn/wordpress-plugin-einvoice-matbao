@@ -24,12 +24,12 @@ Blocked by: 1
 
 Blocked by: 1, 2
 
-- [ ] 3.1 `DraftInvoiceWorkflow`: span `invoice.claim` và `invoice.build_payload`; tách `tries_in_cycle()` public static dùng chung với `tries()`
-- [ ] 3.2 `DraftInvoiceWorkflow`: metric `einvoice.invoice.created` khi chuyển `draft_created`, `einvoice.invoice.failed` (`error_code`) trong `record_error()`
-- [ ] 3.3 `LarkClient::send_text()`: span `lark.send` bao span `http.client` hiện có
-- [ ] 3.4 `MatbaoClient::request()`: metric `einvoice.matbao.request.duration` (`endpoint`, `status_class`) đo quanh `wp_remote_request`, kể cả lỗi transport
-- [ ] 3.5 `ActionSchedulerTracing::on_begin()`: `queue.latency_ms` từ schedule date, `queue.retry_count` cho hook tạo nháp, metric `einvoice.queue.latency`
-- [ ] 3.6 Test tích hợp các scenario `Performance tracing`, `Queue latency and retries`, `Queue latency metric`, `Invoice outcome metrics`, `Mat Bao latency metric`
+- [x] 3.1 `DraftInvoiceWorkflow`: span `invoice.claim` và `invoice.build_payload`; tách `tries_in_cycle()` public static dùng chung với `tries()`
+- [x] 3.2 `DraftInvoiceWorkflow`: metric `einvoice.invoice.created` khi chuyển `draft_created`, `einvoice.invoice.failed` (`error_code`) trong `record_error()`
+- [x] 3.3 `LarkClient::send_text()`: span `lark.send` bao span `http.client` hiện có
+- [x] 3.4 `MatbaoClient::request()`: metric `einvoice.matbao.request.duration` (`endpoint`, `status_class`) đo quanh `wp_remote_request`, kể cả lỗi transport
+- [x] 3.5 `ActionSchedulerTracing::on_begin()`: `queue.latency_ms` từ schedule date, `queue.retry_count` cho hook tạo nháp, metric `einvoice.queue.latency`
+- [x] 3.6 Test tích hợp các scenario `Performance tracing`, `Queue latency and retries`, `Queue latency metric`, `Invoice outcome metrics`, `Mat Bao latency metric`
 
 ## 4. Status sync cron monitor
 
