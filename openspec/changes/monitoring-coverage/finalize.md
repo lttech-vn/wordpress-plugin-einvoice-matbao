@@ -16,7 +16,7 @@
 - **Branch**: `feat/monitoring-coverage`
 - **Base branch**: `main`
 - **Final state**: `pr-updated`
-- **PR URL**: `N/A` (no PR at finalize time; see PR comment)
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/70` (opened at finalize step 11; closes #68)
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)` (updated below if a PR is opened in this finalize run)
+- **PR comment status**: `posted` (https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/70#issuecomment-7505552278)
 
 ---
 
