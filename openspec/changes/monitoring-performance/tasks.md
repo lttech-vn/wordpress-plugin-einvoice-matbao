@@ -70,9 +70,9 @@ Blocked by: 1, 3, 5, 6
 
 Blocked by: 3, 4, 7
 
-- [ ] 8.1 `compose.yaml`: service `rustrak` profile `rustrak`, image `rustrak/rustrak-server:v0.38.1`, cổng `${EINV_RUSTRAK_PORT:-18099}`, volume riêng, `RUSTRAK_TELEMETRY=off`, `RUSTRAK_N_PLUS_ONE_MIN_DURATION_MS=10`; `.env.example` thêm `EINV_RUSTRAK_PORT`
-- [ ] 8.2 `scripts/rustrak-verify.sh`: đăng nhập, tạo project, cấu hình DSN cho site, chạy luồng tạo nháp và status sync qua WP-CLI với fake Mắt Bão, assert qua API Rustrak (metric, issue N+1, transaction có data hàng đợi, check-in)
-- [ ] 8.3 Smoke zip (`scripts/smoke-zip.sh`; `docker/smoke/sentry-sink.php` đã lưu mọi envelope, không cần sửa): kiểm tra thêm item `trace_metric` trong envelope từ zip đã scope
-- [ ] 8.4 E2E `tests/e2e/army/monitoring.army.ts`: trường tỉ lệ request path lưu được và hiện chỉ đọc khi hằng đặt; ghi lại cache replay
-- [ ] 8.5 Docs tiếng Việt: `docs/huong-dan-su-dung.md` (Rustrak ≥ 0.38.1, tỉ lệ request path, mất trace request path trên host không có finish-request, metric và cron mới), `docs/phat-trien.md` (module Monitoring mới, `SentrySink` cho metric, profile `rustrak` và script verify)
-- [ ] 8.6 Chạy `./scripts/check.sh` và `scripts/rustrak-verify.sh`; ghi kết quả verify
+- [x] 8.1 `compose.yaml`: service `rustrak` profile `rustrak`, image `rustrak/rustrak-server:v0.38.1`, cổng `${EINV_RUSTRAK_PORT:-18099}`, volume riêng, `RUSTRAK_TELEMETRY=off`, `RUSTRAK_N_PLUS_ONE_MIN_DURATION_MS=10`; `.env.example` thêm `EINV_RUSTRAK_PORT`
+- [x] 8.2 `scripts/rustrak-verify.sh`: đăng nhập, tạo project, cấu hình DSN cho site, chạy luồng tạo nháp và status sync qua WP-CLI với fake Mắt Bão, assert qua API Rustrak (metric, issue N+1, transaction có data hàng đợi, check-in)
+- [x] 8.3 Smoke zip (`scripts/smoke-zip.sh`; `docker/smoke/sentry-sink.php` đã lưu mọi envelope, không cần sửa): kiểm tra thêm item `trace_metric` trong envelope từ zip đã scope
+- [x] 8.4 E2E `tests/e2e/army/monitoring.army.ts`: trường tỉ lệ request path lưu được và hiện chỉ đọc khi hằng đặt; ghi lại cache replay
+- [x] 8.5 Docs tiếng Việt: `docs/huong-dan-su-dung.md` (Rustrak ≥ 0.38.1, tỉ lệ request path, mất trace request path trên host không có finish-request, metric và cron mới), `docs/phat-trien.md` (module Monitoring mới, `SentrySink` cho metric, profile `rustrak` và script verify)
+- [x] 8.6 Chạy `./scripts/check.sh` và `scripts/rustrak-verify.sh`; ghi kết quả verify
