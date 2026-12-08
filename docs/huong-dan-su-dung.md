@@ -356,7 +356,12 @@ Nếu WooCommerce bị tắt hoặc gỡ, plugin tự tắt ở lần mở wp-ad
 
 Tính năng này là tùy chọn, **mặc định tắt**. Khi bật, plugin gửi tới máy chủ **Sentry** do bạn chọn (tự host hoặc dịch vụ Sentry):
 
-- **Lỗi (issues):** các exception mà plugin tự bắt được (plugin không cài trình xử lý warning/fatal PHP của site nên không gửi lỗi PHP khác), cùng cảnh báo "hóa đơn cần xử lý" (mức warning, mỗi đơn và mã lỗi một lần mỗi chu kỳ).
+- **Lỗi (issues):** các exception mà plugin tự bắt được (plugin không cài trình xử lý warning/fatal PHP của site nên không gửi lỗi PHP khác), cùng cảnh báo "hóa đơn cần xử lý" (mức warning, mỗi đơn và mã lỗi một lần mỗi chu kỳ). Hiện gồm:
+  - **Lỗi thao tác trong wp-admin** (mức warning): kiểm tra trạng thái, gửi lại hóa đơn mất nháp hoặc đổi mẫu, kiểm tra kết nối Mắt Bão, lấy danh sách mẫu, lưu mẫu, gửi thử Lark. Cùng một thao tác và cùng loại lỗi gom thành một issue. Giá trị webhook Lark được che trước khi gửi.
+  - **Lỗi bất ngờ trong hook của plugin** trên checkout (Classic và Blocks), màn hình đơn và sản phẩm trong admin, bộ lọc danh sách đơn, REST đơn hàng, xuất và xóa dữ liệu cá nhân. Exception được gửi rồi ném lại nguyên vẹn, nên WordPress và WooCommerce xử lý như khi không bật giám sát. Lỗi nhập liệu có chủ đích ở checkout (MST, tên công ty không hợp lệ) **không** được gửi.
+  - **Lỗi vòng đời:** cài hoặc nâng cấp bảng dữ liệu thất bại, hoặc thiếu bảng sau khi cài; lỗi khi gỡ plugin (gửi sau khi DSN đã bị xóa).
+  - **Tải PDF của khách:** cùng một đơn và cùng một lý do thất bại 3 lần trong 24 giờ thì gửi một cảnh báo; lần thứ 4 trở đi trong cửa sổ không gửi thêm.
+- **Breadcrumb:** các bước ngay trước lỗi (gọi Mắt Bão, đổi trạng thái hóa đơn, các bước tạo nháp, lên lịch thử lại), tối đa 50 mục, đi kèm event lỗi của đúng đơn đó.
 - **Hiệu năng (performance):** thời gian tạo nháp, gọi API Mắt Bão và tác vụ nền.
 - **Log:** ví dụ mỗi lần đổi trạng thái hóa đơn.
 - **Cron monitor:** báo khi tác vụ phục hồi hóa đơn kẹt không chạy đúng lịch.
@@ -401,7 +406,7 @@ define( 'EINVOICE_MATBAO_SENTRY_ENABLED', true );
 
 **Được gửi (đã che theo mẫu):** email, URL (chỉ giữ host của Mắt Bão), dãy 12 chữ số (CCCD), MST (10 chữ số, có thể kèm `-XXX`), `Bearer <token>`, và chuỗi liền từ 32 ký tự trở lên có chữ số (gồm `A-Z a-z 0-9 + = _ -`) được thay bằng `[filtered]`. Tên hook, tên route và mã lỗi không bị che vì không chứa chữ số kiểu này.
 
-**Tag được gửi (danh sách cố định):** `site`, `order_id`, `invoice.id`, `invoice.status`, `error_code`, `error_kind`, `matbao.env`, `component`, `product_id` (khi lỗi ở dòng sản phẩm), `matbao.api_code` (khi Mắt Bão trả mã lỗi). Tag khác bị bỏ.
+**Tag được gửi (danh sách cố định):** `site`, `order_id`, `invoice.id`, `invoice.status`, `error_code`, `error_kind`, `matbao.env`, `component`, `product_id` (khi lỗi ở dòng sản phẩm), `matbao.api_code` (khi Mắt Bão trả mã lỗi), `hook` (tên hook của lỗi hook) và `route` (thao tác admin bị lỗi, ví dụ `invoices.check_status`). Tag khác bị bỏ.
 
 ### Nhiều cửa hàng dùng chung một project Sentry
 
@@ -410,6 +415,14 @@ Mỗi site đăng ký monitor riêng với slug `einvoice-matbao-recovery-<host1
 ### Khuyến nghị: dùng system cron thay WP-Cron
 
 Cron monitor chỉ đúng khi tác vụ phục hồi chạy đúng 15 phút một lần. WP-Cron chạy theo lượt truy cập, nên trên site ít khách có thể bị báo "missed check-in" giả. Trên site ít truy cập, hãy tắt WP-Cron tự động (`define( 'DISABLE_WP_CRON', true );`) và đặt cron thật của hệ thống gọi `wp-cron.php` mỗi 5 đến 15 phút.
+
+### Gỡ plugin trên multisite
+
+Khi gỡ plugin trên mạng multisite, uninstall chạy lần lượt trên mọi site nhưng chỉ dùng cấu hình giám sát (DSN, cờ bật) của site đang chạy uninstall. Lỗi ở site khác vẫn được gửi về project của site đó, không theo cấu hình riêng của từng site.
+
+### Gửi sau khi trả phản hồi
+
+Trên PHP-FPM (`fastcgi_finish_request`) và LiteSpeed (`litespeed_finish_request`), khi còn dữ liệu chờ gửi, plugin đóng phản hồi cho khách trước rồi mới gửi lên Sentry ở cuối request. Môi trường không có hai hàm này gửi ngay cuối request, nên khách có thể chờ thêm tối đa vài giây khi Sentry chậm.
 
 ### Khi máy chủ Sentry không hoạt động
 

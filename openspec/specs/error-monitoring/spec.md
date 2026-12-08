@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD
+Giám sát lỗi của plugin qua giao thức Sentry (server tự host như Rustrak), mặc định tắt: cấu hình DSN, gửi issue, log, breadcrumb, trace và cron check-in, che dữ liệu cá nhân, tách khỏi Sentry của site và không bao giờ làm hỏng hay làm chậm luồng hóa đơn.
 
 ## Requirements
 
