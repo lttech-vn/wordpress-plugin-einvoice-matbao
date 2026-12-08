@@ -319,6 +319,14 @@ final class DraftInvoiceWorkflow {
 		if ( null === $invoice ) {
 			return;
 		}
+		Monitor::breadcrumb(
+			'invoice.workflow',
+			'claim',
+			array(
+				'order_id'   => $order_id,
+				'invoice.id' => $invoice->id,
+			)
+		);
 
 		try {
 			$this->send_claimed( $invoice, $order_id );
@@ -446,6 +454,8 @@ final class DraftInvoiceWorkflow {
 			self::record_data_error( $this->repository, $order_id, $error, null, InvoiceStatus::SENDING );
 			return;
 		}
+
+		Monitor::breadcrumb( 'invoice.workflow', 'payload', array( 'lines' => count( (array) ( $payload->fields['DSHHDVu'] ?? array() ) ) ) );
 
 		$client = new MatbaoClient( $credentials );
 		try {
@@ -856,6 +866,14 @@ final class DraftInvoiceWorkflow {
 		}
 
 		$delay = self::BACKOFF_SECONDS[ $tries - 1 ];
+		Monitor::breadcrumb(
+			'invoice.workflow',
+			'retry',
+			array(
+				'attempt' => $tries,
+				'delay'   => $delay,
+			)
+		);
 		self::record_error(
 			$this->repository,
 			$invoice->order_id,
