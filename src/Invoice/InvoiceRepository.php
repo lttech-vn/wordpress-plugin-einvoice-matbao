@@ -10,6 +10,7 @@ namespace LTTech\EinvoiceMatbao\Invoice;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery -- custom tables (ADR 0002); status rows must never be served from a cache.
+// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- every $sql is a fixed template with placeholders, bound inside the traced closure.
 
 /**
  * Reads and writes the invoice and attempt tables. Reservation and claiming rely on single
@@ -49,18 +50,11 @@ final class InvoiceRepository {
 
 		$now = current_time( 'mysql', true );
 
-		$inserted = $wpdb->query(
-			$wpdb->prepare(
-				'INSERT IGNORE INTO %i (order_id, reference, status, status_reason, buyer_name, created_at, updated_at) VALUES (%d, %s, %s, %s, %s, %s, %s)',
-				Schema::invoice_table(),
-				$order_id,
-				$reference,
-				$status,
-				$reason,
-				$buyer_name,
-				$now,
-				$now
-			)
+		$sql      = 'INSERT IGNORE INTO %i (order_id, reference, status, status_reason, buyer_name, created_at, updated_at) VALUES (%d, %s, %s, %s, %s, %s, %s)';
+		$inserted = $this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, Schema::invoice_table(), $order_id, $reference, $status, $reason, $buyer_name, $now, $now ) )
 		);
 
 		return 1 === $inserted;
@@ -77,15 +71,11 @@ final class InvoiceRepository {
 	public function claim( int $invoice_id, string $from, string $to ): bool {
 		global $wpdb;
 
-		$updated = $wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status = %s',
-				Schema::invoice_table(),
-				$to,
-				current_time( 'mysql', true ),
-				$invoice_id,
-				$from
-			)
+		$sql     = 'UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status = %s';
+		$updated = $this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, Schema::invoice_table(), $to, current_time( 'mysql', true ), $invoice_id, $from ) )
 		);
 
 		return $this->changed( 1 === $updated, $invoice_id, $from, $to );
@@ -102,16 +92,11 @@ final class InvoiceRepository {
 	public function claim_unchanged( InvoiceRecord $invoice, string $to ): bool {
 		global $wpdb;
 
-		$updated = $wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status = %s AND updated_at = %s',
-				Schema::invoice_table(),
-				$to,
-				current_time( 'mysql', true ),
-				$invoice->id,
-				$invoice->status,
-				$invoice->updated_at
-			)
+		$sql     = 'UPDATE %i SET status = %s, updated_at = %s WHERE id = %d AND status = %s AND updated_at = %s';
+		$updated = $this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, Schema::invoice_table(), $to, current_time( 'mysql', true ), $invoice->id, $invoice->status, $invoice->updated_at ) )
 		);
 
 		return $this->changed( 1 === $updated, $invoice->id, $invoice->status, $to );
@@ -129,18 +114,23 @@ final class InvoiceRepository {
 	public function restart( int $invoice_id, string $from ): bool {
 		global $wpdb;
 
-		$updated = $wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET status = %s, error_code = %s, error_kind = %s, retry_cycle_start = (SELECT COALESCE(MAX(id), 0) + 1 FROM %i WHERE invoice_id = %d), alert_cycle = alert_cycle + 1, updated_at = %s WHERE id = %d AND status = %s',
-				Schema::invoice_table(),
-				InvoiceStatus::PENDING,
-				'',
-				'',
-				Schema::attempt_table(),
-				$invoice_id,
-				current_time( 'mysql', true ),
-				$invoice_id,
-				$from
+		$sql     = 'UPDATE %i SET status = %s, error_code = %s, error_kind = %s, retry_cycle_start = (SELECT COALESCE(MAX(id), 0) + 1 FROM %i WHERE invoice_id = %d), alert_cycle = alert_cycle + 1, updated_at = %s WHERE id = %d AND status = %s';
+		$updated = $this->traced(
+			$sql,
+			array( Schema::invoice_table(), Schema::attempt_table() ),
+			fn(): mixed => $wpdb->query(
+				$wpdb->prepare(
+					$sql,
+					Schema::invoice_table(),
+					InvoiceStatus::PENDING,
+					'',
+					'',
+					Schema::attempt_table(),
+					$invoice_id,
+					current_time( 'mysql', true ),
+					$invoice_id,
+					$from
+				)
 			)
 		);
 
@@ -163,7 +153,7 @@ final class InvoiceRepository {
 		// A new Mat Bao invoice ID (a recreated draft) starts a fresh Mat Bao status.
 		$reset = array_key_exists( 'matbao_invoice_id', $fields ) ? array_fill_keys( self::MATBAO_STATUS_COLUMNS, null ) : array();
 
-		$updated = $wpdb->update(
+		$updated = $this->update_by_id(
 			Schema::invoice_table(),
 			array_merge(
 				array(
@@ -178,7 +168,7 @@ final class InvoiceRepository {
 					'updated_at'    => current_time( 'mysql', true ),
 				)
 			),
-			array( 'id' => $invoice_id )
+			$invoice_id
 		);
 
 		// The UPDATE is unconditional, so a successful write is the transition; affected rows may be
@@ -196,15 +186,13 @@ final class InvoiceRepository {
 	 * @param string $series     `KHHDon`.
 	 */
 	public function remember_template( int $invoice_id, string $form, string $series ): void {
-		global $wpdb;
-
-		$wpdb->update(
+		$this->update_by_id(
 			Schema::invoice_table(),
 			array(
 				'template_form'   => $form,
 				'template_series' => $series,
 			),
-			array( 'id' => $invoice_id )
+			$invoice_id
 		);
 	}
 
@@ -215,9 +203,7 @@ final class InvoiceRepository {
 	 * @param string $state      OrderState::encode().
 	 */
 	public function remember_order_state( int $invoice_id, string $state ): void {
-		global $wpdb;
-
-		$wpdb->update( Schema::invoice_table(), array( 'order_state' => $state ), array( 'id' => $invoice_id ) );
+		$this->update_by_id( Schema::invoice_table(), array( 'order_state' => $state ), $invoice_id );
 	}
 
 	/**
@@ -237,21 +223,29 @@ final class InvoiceRepository {
 		global $wpdb;
 
 		if ( null === $warning ) {
-			$updated = $wpdb->query(
-				$wpdb->prepare( 'UPDATE %i SET order_state = %s WHERE id = %d AND order_state = %s', Schema::invoice_table(), $state, $invoice_id, $expected )
+			$sql     = 'UPDATE %i SET order_state = %s WHERE id = %d AND order_state = %s';
+			$updated = $this->traced(
+				$sql,
+				array( Schema::invoice_table() ),
+				fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, Schema::invoice_table(), $state, $invoice_id, $expected ) )
 			);
 		} else {
-			$updated = $wpdb->query(
-				$wpdb->prepare(
-					'UPDATE %i SET order_state = %s, error_code = %s, error_kind = %s, status_reason = %s, alert_cycle = alert_cycle + 1, updated_at = %s WHERE id = %d AND order_state = %s',
-					Schema::invoice_table(),
-					$state,
-					$warning->value,
-					$warning->kind()->value,
-					$reason,
-					current_time( 'mysql', true ),
-					$invoice_id,
-					$expected
+			$sql     = 'UPDATE %i SET order_state = %s, error_code = %s, error_kind = %s, status_reason = %s, alert_cycle = alert_cycle + 1, updated_at = %s WHERE id = %d AND order_state = %s';
+			$updated = $this->traced(
+				$sql,
+				array( Schema::invoice_table() ),
+				fn(): mixed => $wpdb->query(
+					$wpdb->prepare(
+						$sql,
+						Schema::invoice_table(),
+						$state,
+						$warning->value,
+						$warning->kind()->value,
+						$reason,
+						current_time( 'mysql', true ),
+						$invoice_id,
+						$expected
+					)
 				)
 			);
 		}
@@ -306,7 +300,8 @@ final class InvoiceRepository {
 	public function find_by_order( int $order_id ): ?InvoiceRecord {
 		global $wpdb;
 
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE order_id = %d', Schema::invoice_table(), $order_id ), ARRAY_A );
+		$sql = 'SELECT * FROM %i WHERE order_id = %d';
+		$row = $this->traced( $sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->get_row( $wpdb->prepare( $sql, Schema::invoice_table(), $order_id ), ARRAY_A ) );
 
 		return is_array( $row ) ? InvoiceRecord::from_row( $row ) : null;
 	}
@@ -319,7 +314,8 @@ final class InvoiceRepository {
 	public function find( int $invoice_id ): ?InvoiceRecord {
 		global $wpdb;
 
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', Schema::invoice_table(), $invoice_id ), ARRAY_A );
+		$sql = 'SELECT * FROM %i WHERE id = %d';
+		$row = $this->traced( $sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->get_row( $wpdb->prepare( $sql, Schema::invoice_table(), $invoice_id ), ARRAY_A ) );
 
 		return is_array( $row ) ? InvoiceRecord::from_row( $row ) : null;
 	}
@@ -349,10 +345,12 @@ final class InvoiceRepository {
 		}
 		$clause = array() === $where ? '' : ' WHERE ' . implode( ' AND ', $where );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $clause only holds fixed fragments with placeholders.
-		$total = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i' . $clause, $params ) );
-		$rows  = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i' . $clause . ' ORDER BY id DESC LIMIT %d OFFSET %d', array_merge( $params, array( $limit, $offset ) ) ), ARRAY_A );
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $clause only holds fixed fragments with placeholders.
+		$count_sql = 'SELECT COUNT(*) FROM %i' . $clause;
+		$page_sql  = 'SELECT * FROM %i' . $clause . ' ORDER BY id DESC LIMIT %d OFFSET %d';
+		$total     = (int) $this->traced( $count_sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) ) );
+		$rows      = $this->traced( $page_sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->get_results( $wpdb->prepare( $page_sql, array_merge( $params, array( $limit, $offset ) ) ), ARRAY_A ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
 		return array(
 			'items' => is_array( $rows ) ? array_values( array_map( array( InvoiceRecord::class, 'from_row' ), $rows ) ) : array(),
@@ -370,14 +368,11 @@ final class InvoiceRepository {
 	public function unchanged_for( string $status, int $older_than ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT * FROM %i WHERE status = %s AND updated_at < %s ORDER BY id LIMIT 100',
-				Schema::invoice_table(),
-				$status,
-				gmdate( 'Y-m-d H:i:s', time() - $older_than )
-			),
-			ARRAY_A
+		$sql  = 'SELECT * FROM %i WHERE status = %s AND updated_at < %s ORDER BY id LIMIT 100';
+		$rows = $this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->get_results( $wpdb->prepare( $sql, Schema::invoice_table(), $status, gmdate( 'Y-m-d H:i:s', time() - $older_than ) ), ARRAY_A )
 		);
 
 		return is_array( $rows ) ? array_values( array_map( array( InvoiceRecord::class, 'from_row' ), $rows ) ) : array();
@@ -402,15 +397,8 @@ final class InvoiceRepository {
 			array( $since_date, $limit )
 		);
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- the fragment only holds fixed text and one %d per final status.
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM %i WHERE status = %s AND matbao_invoice_id IS NOT NULL AND matbao_invoice_id <> '' AND template_form <> '' AND template_series <> '' AND (matbao_status IS NULL OR matbao_status NOT IN (" . implode( ',', array_fill( 0, count( $final ), '%d' ) ) . ')) AND COALESCE(issued_on, DATE(created_at)) >= %s ORDER BY matbao_checked_at, id LIMIT %d',
-				$params
-			),
-			ARRAY_A
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		$sql  = self::status_sync_sql( count( $final ) );
+		$rows = $this->traced( $sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A ) );
 
 		return is_array( $rows ) ? array_values( array_map( array( InvoiceRecord::class, 'from_row' ), $rows ) ) : array();
 	}
@@ -476,14 +464,10 @@ final class InvoiceRepository {
 			$params[] = $read->matbao_status;
 		}
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- fixed column names and placeholders; every value is bound.
-		$updated = $wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET ' . implode( ', ', $sets ) . ' WHERE id = %d AND status = %s AND matbao_invoice_id = %s AND ' . $guard,
-				$params
-			)
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- fixed column names and placeholders; every value is bound.
+		$sql     = 'UPDATE %i SET ' . implode( ', ', $sets ) . ' WHERE id = %d AND status = %s AND matbao_invoice_id = %s AND ' . $guard;
+		$updated = $this->traced( $sql, array( Schema::invoice_table() ), fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $params ) ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 
 		if ( false === $updated ) {
 			return RecordResult::FAILED;
@@ -520,14 +504,113 @@ final class InvoiceRepository {
 			return;
 		}
 
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one %d per ID.
-		$wpdb->query(
-			$wpdb->prepare(
-				'UPDATE %i SET matbao_checked_at = %s WHERE id IN (' . implode( ',', array_fill( 0, count( $invoice_ids ), '%d' ) ) . ')',
-				array_merge( array( Schema::invoice_table(), current_time( 'mysql', true ) ), $invoice_ids )
+		// phpcs:disable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- one %d per ID.
+		$sql = 'UPDATE %i SET matbao_checked_at = %s WHERE id IN (' . implode( ',', array_fill( 0, count( $invoice_ids ), '%d' ) ) . ')';
+		$this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, array_merge( array( Schema::invoice_table(), current_time( 'mysql', true ) ), $invoice_ids ) ) )
+		);
+		// phpcs:enable WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+	}
+
+	/**
+	 * SQL of the status sync query: one `%d` per final Mat Bao status.
+	 *
+	 * @param int $final_count Number of final Mat Bao statuses.
+	 */
+	private static function status_sync_sql( int $final_count ): string {
+		return "SELECT * FROM %i WHERE status = %s AND matbao_invoice_id IS NOT NULL AND matbao_invoice_id <> '' AND template_form <> '' AND template_series <> '' AND (matbao_status IS NULL OR matbao_status NOT IN (" . implode( ',', array_fill( 0, $final_count, '%d' ) ) . ')) AND COALESCE(issued_on, DATE(created_at)) >= %s ORDER BY matbao_checked_at, id LIMIT %d';
+	}
+
+	/**
+	 * Runs a `$wpdb->update()` of one row by ID inside a database span.
+	 *
+	 * @param string               $table   Table name.
+	 * @param array<string, mixed> $data    Columns to set.
+	 * @param int                  $id      Row ID.
+	 * @return int|false Rows updated, or false on error.
+	 */
+	private function update_by_id( string $table, array $data, int $id ): int|false {
+		global $wpdb;
+
+		$sets     = implode( ', ', array_map( static fn( string $column ): string => $column . ' = %s', array_keys( $data ) ) );
+		$template = 'UPDATE ' . $table . ' SET ' . $sets . ' WHERE id = %d';
+
+		return $this->query_span( static fn(): string => $template, fn(): mixed => $wpdb->update( $table, $data, array( 'id' => $id ) ) );
+	}
+
+	/**
+	 * Runs a `$wpdb->insert()` inside a database span.
+	 *
+	 * @param string               $table Table name.
+	 * @param array<string, mixed> $data  Columns to set.
+	 */
+	private function insert_row( string $table, array $data ): void {
+		global $wpdb;
+
+		$columns  = array_keys( $data );
+		$template = 'INSERT INTO ' . $table . ' (' . implode( ', ', $columns ) . ') VALUES (' . implode( ', ', array_fill( 0, count( $columns ), '%s' ) ) . ')';
+
+		$this->query_span( static fn(): string => $template, fn(): mixed => $wpdb->insert( $table, $data ) );
+	}
+
+	/**
+	 * Runs a prepared statement inside a database span described by its value-free template.
+	 *
+	 * @param string             $sql    Statement as given to `prepare()`.
+	 * @param array<int, string> $tables Table names for the `%i` placeholders, in order.
+	 * @param \Closure           $query  Runs the statement.
+	 */
+	private function traced( string $sql, array $tables, \Closure $query ): mixed {
+		return $this->query_span( static fn(): string => self::describe( $sql, ...$tables ), $query );
+	}
+
+	/**
+	 * Runs $query in a `db.sql.query` span; with monitoring off nothing is built.
+	 *
+	 * @param \Closure $description Builds the value-free description.
+	 * @param callable $query       Runs the statement; called exactly once.
+	 */
+	private function query_span( \Closure $description, callable $query ): mixed {
+		if ( ! Monitor::is_active() ) {
+			return $query();
+		}
+
+		$text      = $description();
+		$operation = strtoupper( (string) strtok( $text, ' ' ) );
+
+		return Monitor::span(
+			'db.sql.query',
+			$text,
+			$query,
+			static fn(): array => array(
+				'db.system'    => 'mysql',
+				'db.operation' => $operation,
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+	}
+
+	/**
+	 * The statement without values: `%i` becomes the table name, quoted literals and `= NULL`
+	 * become `%s`, and `IN (...)` lists collapse to one placeholder so the shape does not depend
+	 * on the number of values.
+	 *
+	 * @param string $sql       Statement as given to `prepare()`.
+	 * @param string ...$tables Table names for the `%i` placeholders, in order.
+	 */
+	private static function describe( string $sql, string ...$tables ): string {
+		$sql = (string) preg_replace_callback(
+			'/%i/',
+			static function () use ( &$tables ): string {
+				return (string) array_shift( $tables );
+			},
+			$sql
+		);
+		$sql = (string) preg_replace( "/'(?:[^'\\\\]|\\\\.|'')*'/", '%s', $sql );
+		$sql = (string) preg_replace( '/=\s*NULL\b/i', '= %s', $sql );
+
+		return (string) preg_replace( '/\bIN\s*\(\s*(%[ds])(?:\s*,\s*%[ds])*\s*\)/i', 'IN ($1)', $sql );
 	}
 
 	/**
@@ -552,7 +635,7 @@ final class InvoiceRepository {
 	public function start_attempt( int $invoice_id ): int {
 		global $wpdb;
 
-		$wpdb->insert(
+		$this->insert_row(
 			Schema::attempt_table(),
 			array(
 				'invoice_id' => $invoice_id,
@@ -575,9 +658,7 @@ final class InvoiceRepository {
 	 * @param string      $message     Mat Bao message or fixed text; never secrets.
 	 */
 	public function finish_attempt( int $attempt_id, string $outcome, ?string $error_kind = null, ?int $http_status = null, ?int $api_code = null, string $message = '' ): void {
-		global $wpdb;
-
-		$wpdb->update(
+		$this->update_by_id(
 			Schema::attempt_table(),
 			array(
 				'finished_at' => current_time( 'mysql', true ),
@@ -587,7 +668,7 @@ final class InvoiceRepository {
 				'api_code'    => $api_code,
 				'message'     => $message,
 			),
-			array( 'id' => $attempt_id )
+			$attempt_id
 		);
 	}
 
@@ -600,7 +681,8 @@ final class InvoiceRepository {
 	public function attempts( int $invoice_id ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE invoice_id = %d ORDER BY id', Schema::attempt_table(), $invoice_id ), ARRAY_A );
+		$sql  = 'SELECT * FROM %i WHERE invoice_id = %d ORDER BY id';
+		$rows = $this->traced( $sql, array( Schema::attempt_table() ), fn(): mixed => $wpdb->get_results( $wpdb->prepare( $sql, Schema::attempt_table(), $invoice_id ), ARRAY_A ) );
 
 		return is_array( $rows ) ? array_values( $rows ) : array();
 	}

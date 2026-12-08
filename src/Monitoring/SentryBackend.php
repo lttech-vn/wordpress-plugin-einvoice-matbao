@@ -360,7 +360,7 @@ final class SentryBackend implements Backend {
 		// Masked now: the transaction is sent later, possibly after the order context is gone.
 		$this->remember( $known );
 		$redactor = $this->redactor->with_known_values( $known );
-		$context  = SpanContext::make()->setOp( $redactor->text( $op ) )->setDescription( $redactor->text( $description ) );
+		$context  = SpanContext::make()->setOp( $redactor->text( $op ) )->setDescription( $redactor->text( self::description_of( $op, $description ) ) );
 		$span     = $parent->startChild( $context );
 		$this->hub->setSpan( $span );
 
@@ -770,6 +770,16 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
+	 * Description of a span: a database span keeps only the shape of its statement.
+	 *
+	 * @param string $op          Span operation.
+	 * @param string $description Description as given.
+	 */
+	private static function description_of( string $op, string $description ): string {
+		return str_starts_with( $op, 'db' ) ? SqlShape::of( $description ) : $description;
+	}
+
+	/**
 	 * Masks span descriptions and data of a transaction.
 	 *
 	 * @param Event $event Transaction event.
@@ -778,7 +788,7 @@ final class SentryBackend implements Backend {
 		foreach ( $event->getSpans() as $span ) {
 			$description = $span->getDescription();
 			if ( null !== $description ) {
-				$span->setDescription( $this->active->text( $description ) );
+				$span->setDescription( $this->active->text( self::description_of( (string) $span->getOp(), $description ) ) );
 			}
 			$op = $span->getOp();
 			if ( null !== $op ) {
