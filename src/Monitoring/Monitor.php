@@ -519,14 +519,12 @@ final class Monitor {
 			return;
 		}
 
-		self::guard(
-			static function ( Backend $backend ): void {
-				if ( $backend->has_pending() ) {
-					self::finish_response();
-				}
-				$backend->flush();
-			}
-		);
+		// Separate guards: a failing finish must not skip the flush.
+		$pending = self::guard( static fn( Backend $backend ): bool => $backend->has_pending() );
+		if ( true === $pending ) {
+			self::guard( static fn() => self::finish_response() );
+		}
+		self::guard( static fn( Backend $backend ) => $backend->flush() );
 	}
 
 	/**
