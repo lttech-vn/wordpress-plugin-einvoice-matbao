@@ -15,8 +15,8 @@
 
 - **Branch**: `feat/monitoring-performance`
 - **Base branch**: `main`
-- **Final state**: `pr-updated` (worktree branch `monitoring-performance` fast-forwarded into the feature branch at `b0167a6`; feature branch pushed to `origin`, first push — no PR existed at push time)
-- **PR URL**: `N/A` (to be filled if a PR is opened)
+- **Final state**: `pr-updated` (worktree branch `monitoring-performance` fast-forwarded into the feature branch at `b0167a6`; feature branch pushed to `origin` — first push, PR opened afterwards at finalize step 11)
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/71`
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)` (updated below if a PR is opened)
+- **PR comment status**: `posted` (https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/71#issuecomment-7515802907)
 
 ---
 
@@ -51,6 +51,8 @@
 
 - Step 3 ran in the existing feature-branch worktree (`…feat-monitoring-performance`), where `feat/monitoring-performance` is checked out, instead of the main checkout (on `main`). `git pull` skipped: the feature branch had no remote tracking branch yet.
 - Step 6 used Worktrunk per AGENTS.md (see Workspace).
+- Step 10: SSH push was refused (the SSH key maps to `ttdua`, read-only on `lttech-vn`); per the global GitHub-account rule, `gh` was switched to `naicoi92` and the branch pushed over HTTPS with `gh auth git-credential`, remote unchanged.
+- Step 11: PR title chosen with the user as `feat(monitoring): add performance tracing, metrics and status sync cron for Rustrak` (scope `monitoring`, matching PR #70) instead of `<type>(<scope>): <change-name>`.
 
 ---
 
