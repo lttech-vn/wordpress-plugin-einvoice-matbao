@@ -10,7 +10,8 @@ namespace LTTech\EinvoiceMatbao\Monitoring;
 /**
  * One failed download is noise; the same failure for the same order again and again is a problem.
  * Counts per order and reason in a transient and sends a single warning when the count reaches
- * THRESHOLD inside WINDOW. Stores only the count and the first-failure time.
+ * THRESHOLD inside WINDOW. Stores only the count and the first-failure time. The transient
+ * read-modify-write is not atomic: concurrent downloads may send the warning twice or skip it.
  */
 final class PdfFailureCounter {
 
