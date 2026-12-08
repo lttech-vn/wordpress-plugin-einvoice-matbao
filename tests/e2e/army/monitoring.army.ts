@@ -8,6 +8,22 @@ import { PAGES, completedOrder, errorNotice, fake, okNotice, openOnlyInvoice, re
 
 const SINK_DSN = "http://e2ekey@127.0.0.1:8099/3";
 
+/** Every JSON line of every envelope the sink logged (`body.envelope` is itself a JSON-lines string). */
+function envelopeItems(requests: { body: { envelope: string } }[]): any[] {
+	return requests.flatMap((request) =>
+		request.body.envelope
+			.split("\n")
+			.filter((line) => line.trim() !== "")
+			.map((line) => {
+				try {
+					return JSON.parse(line);
+				} catch {
+					return {};
+				}
+			}),
+	);
+}
+
 describe("monitoring card", { serial: false, agent: "admin" }, () => {
 	beforeEach(async (ctx) => {
 		await resetWorld(ctx);
@@ -61,7 +77,9 @@ describe("monitoring card", { serial: false, agent: "admin" }, () => {
 		await openOnlyInvoice(screen);
 		await screen.getByRole("button", "Kiểm tra trạng thái").tap();
 		await expect(errorNotice(screen)).toContainText("Không tra cứu được trạng thái trên Mắt Bão.");
-		expect(JSON.stringify(await fake("requests?endpoint=sentry-envelope"))).toContain('"route":"invoices.check_status"');
+		const warning = envelopeItems(await fake("requests?endpoint=sentry-envelope")).find((item) => item.level === "warning");
+		expect(warning?.tags?.route).toBe("invoices.check_status");
+		expect(warning?.tags?.component).toBe("admin");
 		expect((await seam({ app }, `/invoice/${orderId}`)).invoice.status).toBe("needs_attention");
 	});
 });
