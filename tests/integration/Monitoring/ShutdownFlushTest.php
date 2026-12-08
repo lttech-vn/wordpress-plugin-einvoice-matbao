@@ -148,6 +148,15 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( $sink->logs() );
 	}
 
+	public function test_failing_has_pending_discards_deferred_before_sending(): void {
+		$calls = new ArrayObject();
+		Monitor::reset_for_tests( $this->backend( $calls, null ), static fn() => $calls->append( 'finish' ) );
+
+		self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
+
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
+	}
+
 	public function test_registered_at_php_int_max(): void {
 		$http = FakeHttp::install();
 		SentrySink::install( $http );
@@ -163,17 +172,17 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 	 * Backend recording flush calls.
 	 *
 	 * @param ArrayObject $calls   Shared call list.
-	 * @param bool        $pending Value of has_pending().
+	 * @param bool|null   $pending Value of has_pending(); null makes it throw.
 	 */
-	private function backend( ArrayObject $calls, bool $pending ): Backend {
+	private function backend( ArrayObject $calls, ?bool $pending ): Backend {
 		return new class( $calls, $pending ) implements Backend {
 			/**
 			 * Records flush calls into the shared list.
 			 *
 			 * @param ArrayObject $calls   Shared call list.
-			 * @param bool        $pending Value of has_pending().
+			 * @param bool|null   $pending Value of has_pending(); null makes it throw.
 			 */
-			public function __construct( private ArrayObject $calls, private bool $pending ) {
+			public function __construct( private ArrayObject $calls, private ?bool $pending ) {
 			}
 
 			public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string {
@@ -217,6 +226,10 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 			}
 
 			public function has_pending(): bool {
+				if ( null === $this->pending ) {
+					throw new \RuntimeException( 'has_pending failed' );
+				}
+
 				return $this->pending;
 			}
 
