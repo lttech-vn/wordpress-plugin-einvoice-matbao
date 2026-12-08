@@ -158,21 +158,21 @@ final class ClassicCheckout {
 			static fn(): ?string => RequestTracing::measure(
 				'woocommerce_checkout_create_order',
 				static function () use ( $order, $data ): ?string {
-				$store = new BuyerRequestStore();
-				if ( ! self::requested() ) {
-					$store->clear( $order );
+					$store = new BuyerRequestStore();
+					if ( ! self::requested() ) {
+						$store->clear( $order );
+						return null;
+					}
+
+					$encryption = new Encryption();
+					$input      = self::input( $data );
+					$errors     = BuyerRules::validate( $input, $encryption->is_available() );
+					if ( array() !== $errors ) {
+						return (string) reset( $errors );
+					}
+
+					$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 					return null;
-				}
-
-				$encryption = new Encryption();
-				$input      = self::input( $data );
-				$errors     = BuyerRules::validate( $input, $encryption->is_available() );
-				if ( array() !== $errors ) {
-					return (string) reset( $errors );
-				}
-
-				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
-				return null;
 				}
 			),
 			static fn(): array => array_merge( OrderRedaction::values_for_order( $order ), self::posted_buyer_values(), self::billing_values( $data ) )

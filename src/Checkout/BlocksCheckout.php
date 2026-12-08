@@ -156,32 +156,32 @@ final class BlocksCheckout {
 			static fn(): ?string => RequestTracing::measure(
 				self::STORE_HOOK,
 				static function () use ( $order, $data ): ?string {
-				$store = new BuyerRequestStore();
-				if ( true !== ( $data['request_invoice'] ?? null ) ) {
-					$store->clear( $order );
+					$store = new BuyerRequestStore();
+					if ( true !== ( $data['request_invoice'] ?? null ) ) {
+						$store->clear( $order );
+						return null;
+					}
+
+					$text       = static fn( string $key ): string => is_string( $data[ $key ] ?? null ) ? sanitize_text_field( $data[ $key ] ) : '';
+					$encryption = new Encryption();
+					$input      = new BuyerInput(
+						$text( 'buyer_type' ),
+						trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+						$text( 'business_name' ),
+						$text( 'tax_code' ),
+						BillingAddress::from_order( $order ),
+						$text( 'id_number' ),
+						trim( $order->get_billing_phone() ),
+						trim( $order->get_billing_email() ),
+					);
+
+					$errors = BuyerRules::validate( $input, $encryption->is_available() );
+					if ( array() !== $errors ) {
+						return implode( ' ', $errors );
+					}
+
+					$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 					return null;
-				}
-
-				$text       = static fn( string $key ): string => is_string( $data[ $key ] ?? null ) ? sanitize_text_field( $data[ $key ] ) : '';
-				$encryption = new Encryption();
-				$input      = new BuyerInput(
-					$text( 'buyer_type' ),
-					trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
-					$text( 'business_name' ),
-					$text( 'tax_code' ),
-					BillingAddress::from_order( $order ),
-					$text( 'id_number' ),
-					trim( $order->get_billing_phone() ),
-					trim( $order->get_billing_email() ),
-				);
-
-				$errors = BuyerRules::validate( $input, $encryption->is_available() );
-				if ( array() !== $errors ) {
-					return implode( ' ', $errors );
-				}
-
-				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
-				return null;
 				}
 			),
 			static function () use ( $order, $data ): array {

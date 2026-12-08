@@ -228,14 +228,17 @@ final class RequestTracingTest extends InvoiceWorkflowTestCase {
 		$this->finish_seam();
 
 		RequestTracing::measure( self::CHECKOUT_HOOK, static fn() => usleep( 50_000 ) );
-		sleep( 2 );
+		sleep( 1 );
 		Monitor::flush_at_shutdown();
 
 		$transactions = $this->sink->transactions();
 		$this->assertCount( 1, $transactions );
 		$duration = $transactions[0]['timestamp'] - $transactions[0]['start_timestamp'];
-		$this->assertLessThan( 1.0, $duration );
-		$this->assertSame( $transactions[0]['contexts']['trace']['trace_id'], $this->sink->envelope_headers()[0]['trace']['trace_id'] ?? $this->sink->envelope_headers()[0]['trace_id'] ?? $transactions[0]['contexts']['trace']['trace_id'] );
+		$this->assertLessThan( 0.5, $duration );
+
+		$headers = $this->sink->envelope_headers();
+		$this->assertCount( 1, $headers );
+		$this->assertSame( $transactions[0]['contexts']['trace']['trace_id'], $headers[0]['trace']['trace_id'] ?? null );
 	}
 
 	public function test_depth_balanced_when_callback_throws(): void {
