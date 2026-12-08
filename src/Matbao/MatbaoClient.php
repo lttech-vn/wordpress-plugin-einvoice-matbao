@@ -311,15 +311,17 @@ final class MatbaoClient {
 			$args['body'] = (string) wp_json_encode( $body );
 		}
 
-		// The span names the path only: no query string, body or headers.
-		$response = Monitor::span(
+		// The span and breadcrumb name the path only: no query string, body or headers.
+		$crumb_name = $method . ' ' . explode( '?', $path, 2 )[0];
+		$response   = Monitor::span(
 			'http.client',
-			$method . ' ' . explode( '?', $path, 2 )[0],
+			$crumb_name,
 			fn() => wp_remote_request( $this->credentials->base_url() . $path, $args ),
 			static fn( $result ): array => self::span_data( $result )
 		);
 
 		if ( is_wp_error( $response ) ) {
+			self::breadcrumb( $crumb_name, array(), MatbaoError::KIND_TRANSPORT );
 			// The WP_Error message may echo request details; keep only its code.
 			throw new MatbaoError( MatbaoError::KIND_TRANSPORT, 'Request did not complete (' . $response->get_error_code() . ').' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text, escaped where rendered (Admin\Fragment).
 		}
@@ -330,19 +332,45 @@ final class MatbaoClient {
 		$api_code = is_numeric( $envelope['errorcode'] ?? null ) ? (int) $envelope['errorcode'] : null;
 		$message  = is_string( $envelope['message'] ?? null ) ? $envelope['message'] : '';
 
+		$crumb_data = array( 'status' => $status );
+		if ( null !== $api_code ) {
+			$crumb_data['api_code'] = $api_code;
+		}
+
 		if ( $status < 200 || $status >= 300 ) {
+			self::breadcrumb( $crumb_name, $crumb_data, MatbaoError::KIND_HTTP );
 			throw new MatbaoError( MatbaoError::KIND_HTTP, '' !== $message ? $message : 'HTTP ' . $status, $api_code, $status ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text, escaped where rendered (Admin\Fragment).
 		}
 
 		if ( true !== ( $envelope['success'] ?? null ) ) {
 			$data = $envelope['data'] ?? null;
 			if ( $item_list && is_array( $data ) && array_is_list( $data ) && is_array( $data[0] ?? null ) ) {
+				self::breadcrumb( $crumb_name, $crumb_data );
 				return $data;
 			}
+			self::breadcrumb( $crumb_name, $crumb_data, MatbaoError::KIND_API );
 			throw new MatbaoError( MatbaoError::KIND_API, '' !== $message ? $message : 'Unexpected response.', $api_code, $status ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- plain text, escaped where rendered (Admin\Fragment).
 		}
 
+		self::breadcrumb( $crumb_name, $crumb_data );
+
 		return $envelope['data'] ?? null;
+	}
+
+	/**
+	 * Records one request on the breadcrumb trail: status and codes only, never body, headers or token.
+	 *
+	 * @param string               $name       `METHOD /path`, without query string.
+	 * @param array<string, mixed> $data       `status` and `api_code` when known.
+	 * @param string|null          $error_kind MatbaoError::KIND_* when the call failed.
+	 */
+	private static function breadcrumb( string $name, array $data, ?string $error_kind = null ): void {
+		if ( null === $error_kind ) {
+			Monitor::breadcrumb( 'matbao', $name, $data );
+			return;
+		}
+
+		Monitor::breadcrumb( 'matbao', $name, $data + array( 'error_kind' => $error_kind ), 'warning' );
 	}
 
 	/**

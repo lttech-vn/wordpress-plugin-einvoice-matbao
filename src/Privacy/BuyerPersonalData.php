@@ -16,6 +16,10 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\Redactor;
 use LTTech\EinvoiceMatbao\Invoice\Schema;
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\InternalFailure;
+use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
 use WC_Order;
 use WP_User;
 
@@ -44,6 +48,13 @@ final class BuyerPersonalData {
 	 * Shorter values are not replaced in free text, so a 1-2 character value cannot wipe a message.
 	 */
 	private const MIN_SCRUB_LENGTH = 3;
+
+	/**
+	 * Personal values of the order being exported or erased; null when collecting them failed.
+	 *
+	 * @var list<string>|null
+	 */
+	private static ?array $tracked_values = array();
 
 	/**
 	 * Hooks the exporter and eraser. The eraser is registered at priority 5, before WooCommerce's
@@ -96,26 +107,34 @@ final class BuyerPersonalData {
 	 * @return array{data: list<array{group_id: string, group_label: string, group_description: string, item_id: string, data: list<array{name: string, value: string}>}>, done: bool}
 	 */
 	public static function export( $email_address, $page = 1 ): array {
-		$orders = self::orders_of( (string) $email_address, (int) $page );
-		$items  = array();
+		return HookGuard::run(
+			'wp_privacy_personal_data_exporters',
+			static function () use ( $email_address, $page ): array {
+				self::$tracked_values = array();
+				$orders               = self::orders_of( (string) $email_address, (int) $page );
+				$items                = array();
 
-		foreach ( $orders as $order ) {
-			$data = self::export_fields( $order );
-			if ( array() === $data ) {
-				continue;
-			}
-			$items[] = array(
-				'group_id'          => self::ID,
-				'group_label'       => __( 'Thông tin xuất hóa đơn', 'einvoice-matbao' ),
-				'group_description' => __( 'Thông tin người mua lưu để xuất hóa đơn điện tử Mắt Bão. CCCD chỉ hiện 4 số cuối.', 'einvoice-matbao' ),
-				'item_id'           => 'einvoice-matbao-order-' . $order->get_id(),
-				'data'              => $data,
-			);
-		}
+				foreach ( $orders as $order ) {
+					self::track_order( $order );
+					$data = self::export_fields( $order );
+					if ( array() === $data ) {
+						continue;
+					}
+					$items[] = array(
+						'group_id'          => self::ID,
+						'group_label'       => __( 'Thông tin xuất hóa đơn', 'einvoice-matbao' ),
+						'group_description' => __( 'Thông tin người mua lưu để xuất hóa đơn điện tử Mắt Bão. CCCD chỉ hiện 4 số cuối.', 'einvoice-matbao' ),
+						'item_id'           => 'einvoice-matbao-order-' . $order->get_id(),
+						'data'              => $data,
+					);
+				}
 
-		return array(
-			'data' => $items,
-			'done' => count( $orders ) < self::PAGE_SIZE,
+				return array(
+					'data' => $items,
+					'done' => count( $orders ) < self::PAGE_SIZE,
+				);
+			},
+			self::known_values( trim( (string) $email_address ) )
 		);
 	}
 
@@ -127,30 +146,38 @@ final class BuyerPersonalData {
 	 * @return array{items_removed: bool, items_retained: bool, messages: list<string>, done: bool}
 	 */
 	public static function erase( $email_address, $page = 1 ): array {
-		$orders   = self::orders_of( (string) $email_address, (int) $page );
-		$response = array(
-			'items_removed'  => false,
-			'items_retained' => false,
-			'messages'       => array(),
-			'done'           => count( $orders ) < self::PAGE_SIZE,
+		return HookGuard::run(
+			'wp_privacy_personal_data_erasers',
+			static function () use ( $email_address, $page ): array {
+				self::$tracked_values = array();
+				$orders               = self::orders_of( (string) $email_address, (int) $page );
+				$response             = array(
+					'items_removed'  => false,
+					'items_retained' => false,
+					'messages'       => array(),
+					'done'           => count( $orders ) < self::PAGE_SIZE,
+				);
+
+				foreach ( $orders as $order ) {
+					self::track_order( $order ); // Before erase_order() deletes the meta the values come from.
+					$anonymized = false;
+					if ( self::erase_order( $order, $anonymized ) ) {
+						$response['items_removed'] = true;
+						/* translators: %s: order number. */
+						$response['messages'][] = sprintf( __( 'Đã xóa thông tin xuất hóa đơn (CCCD, địa chỉ, mã số thuế, tên người mua) của đơn %s.', 'einvoice-matbao' ), $order->get_order_number() );
+					}
+
+					$invoice = ( new InvoiceRepository() )->find_by_order( $order->get_id() );
+					if ( null !== $invoice ) {
+						$response['items_retained'] = true;
+						$response['messages'][]     = self::retained_message( $order, $invoice, $anonymized );
+					}
+				}
+
+				return $response;
+			},
+			self::known_values( trim( (string) $email_address ) )
 		);
-
-		foreach ( $orders as $order ) {
-			$anonymized = false;
-			if ( self::erase_order( $order, $anonymized ) ) {
-				$response['items_removed'] = true;
-				/* translators: %s: order number. */
-				$response['messages'][] = sprintf( __( 'Đã xóa thông tin xuất hóa đơn (CCCD, địa chỉ, mã số thuế, tên người mua) của đơn %s.', 'einvoice-matbao' ), $order->get_order_number() );
-			}
-
-			$invoice = ( new InvoiceRepository() )->find_by_order( $order->get_id() );
-			if ( null !== $invoice ) {
-				$response['items_retained'] = true;
-				$response['messages'][]     = self::retained_message( $order, $invoice, $anonymized );
-			}
-		}
-
-		return $response;
 	}
 
 	/**
@@ -159,11 +186,58 @@ final class BuyerPersonalData {
 	 * The billing name is already gone then, so values are taken from the request and snapshot.
 	 *
 	 * @param mixed $order Order passed by WooCommerce.
+	 * @throws \Throwable The failure of the erase, unchanged after it was reported.
 	 */
 	public static function on_woocommerce_order_anonymized( $order ): void {
 		if ( $order instanceof WC_Order ) {
-			self::erase_order( $order );
+			self::track_order( $order ); // The erase deletes the buyer meta the values come from, so read them first.
 		}
+
+		HookGuard::run(
+			'woocommerce_privacy_remove_order_personal_data',
+			static function () use ( $order ): void {
+				if ( $order instanceof WC_Order ) {
+					self::erase_order( $order );
+				}
+			},
+			self::known_values()
+		);
+	}
+
+	/**
+	 * Remembers the personal values of the order being processed, for the failure report.
+	 * Only while monitoring is active; a collection failure is remembered as null (fail closed).
+	 *
+	 * @param WC_Order $order Order about to be exported or erased.
+	 */
+	private static function track_order( WC_Order $order ): void {
+		self::$tracked_values = array();
+		if ( ! Monitor::is_active() ) {
+			return;
+		}
+
+		try {
+			self::$tracked_values = OrderRedaction::values_for_order( $order );
+		} catch ( \Throwable $failure ) {
+			InternalFailure::report( $failure );
+			self::$tracked_values = null;
+		}
+	}
+
+	/**
+	 * Known values of a failure report: the given values plus those of the tracked order.
+	 *
+	 * @param string ...$extra Values known up front, such as the requested email.
+	 * @return \Closure Closure(): list<string>
+	 */
+	private static function known_values( string ...$extra ): \Closure {
+		return static function () use ( $extra ): array {
+			if ( null === self::$tracked_values ) {
+				throw new \RuntimeException( 'Order values unavailable.' );
+			}
+
+			return array_values( array_filter( array_merge( $extra, self::$tracked_values ), static fn( string $value ): bool => '' !== $value ) );
+		};
 	}
 
 	/**

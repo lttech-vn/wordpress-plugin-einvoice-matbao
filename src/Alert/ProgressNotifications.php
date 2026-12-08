@@ -15,6 +15,7 @@ use LTTech\EinvoiceMatbao\Invoice\MatbaoStatusSync;
 use LTTech\EinvoiceMatbao\Lark\LarkClient;
 use LTTech\EinvoiceMatbao\Lark\LarkError;
 use LTTech\EinvoiceMatbao\Monitoring\CaughtFailure;
+use LTTech\EinvoiceMatbao\Monitoring\LarkRedaction;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Settings;
 
@@ -198,6 +199,9 @@ final class ProgressNotifications {
 	 */
 	private static function report_failure( \Throwable $failure, int $order_id ): void {
 		error_log( 'einvoice-matbao: Lark progress message failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-		CaughtFailure::report( $failure, 'progress_notifications', 'Lark progress message failed', $order_id );
+		Monitor::with_known_values(
+			LarkRedaction::values( ... ),
+			static fn() => CaughtFailure::report( $failure, 'progress_notifications', 'Lark progress message failed', $order_id )
+		);
 	}
 }

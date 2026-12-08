@@ -9,14 +9,15 @@ namespace LTTech\EinvoiceMatbao\Tests\Integration\Monitoring;
 
 use LTTech\EinvoiceMatbao\Alert\InvoiceAlerts;
 use LTTech\EinvoiceMatbao\CredentialStore;
+use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\OrderChangeWatcher;
 use LTTech\EinvoiceMatbao\Lark\LarkWebhook;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
+use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
-use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\LarkFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
@@ -226,7 +227,7 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 		$this->with_encryption_key();
 		( new CredentialStore() )->save_lark( new LarkWebhook( self::LARK_WEBHOOK, self::LARK_SECRET ) );
 		$lark_route = 'POST ' . (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH );
-		$this->http->respond_json( $lark_route, 500, array( 'msg' => 'boom ' . self::LARK_WEBHOOK ) );
+		$this->http->respond_json( $lark_route, 500, array( 'msg' => 'boom ' . self::LARK_WEBHOOK . ' secret=' . self::LARK_SECRET . ' hook=' . basename( (string) wp_parse_url( self::LARK_WEBHOOK, PHP_URL_PATH ) ) ) );
 		$this->configure_matbao();
 		$this->http->respond_json( self::CREATE_ROUTE, 400, array( 'message' => 'Sai dữ liệu' ) );
 		$this->complete_and_run( $this->new_order() );
@@ -403,6 +404,114 @@ final class WorkflowMonitoringTest extends InvoiceWorkflowTestCase {
 		foreach ( $this->http->raw_requests() as $request ) {
 			if ( 'sentry.test' === wp_parse_url( $request['url'], PHP_URL_HOST ) ) {
 				$this->assertSame( 3.0, $request['args']['timeout'] );
+			}
+		}
+	}
+
+	public function test_needs_attention_carries_last_run_steps(): void {
+		$this->configure_matbao();
+		$this->enable_monitoring();
+		$this->http->respond_json( self::CREATE_ROUTE, 503, array( 'message' => 'busy' ) );
+		$this->fake_lookup_not_found();
+		$order = $this->new_order();
+		$order->update_status( 'completed' );
+
+		// Attempts 1-5 retry; the 6th exhausts the retries (tries > backoff count).
+		for ( $run = 0; $run < 5; $run++ ) {
+			$this->run_queued_draft_actions();
+		}
+		$this->assertSame( InvoiceStatus::PENDING, $this->invoice_of( $order )?->status );
+		$this->assertCount( 0, $this->events_of_level( 'warning' ) );
+
+		$this->run_queued_draft_actions();
+
+		$this->assertSame( InvoiceStatus::NEEDS_ATTENTION, $this->invoice_of( $order )?->status );
+		$warnings = $this->events_of_level( 'warning' );
+		$this->assertCount( 1, $warnings );
+		$crumbs = array_values( (array) ( $warnings[0]['breadcrumbs']['values'] ?? array() ) );
+		$labels = array_map( static fn( array $b ): string => ( $b['category'] ?? '' ) . '/' . ( $b['message'] ?? '' ), $crumbs );
+		$this->assertSame( 1, count( array_keys( $labels, 'invoice.workflow/claim', true ) ), 'Only the last run.' );
+		$this->assertContains( 'invoice.workflow/payload', $labels );
+		$this->assertContains( 'matbao/POST /api/invoice/create-invoice', $labels );
+		$this->assertContains( 'log/invoice status changed', $labels );
+		$this->assertNotContains( 'invoice.workflow/retry', $labels, 'The final run schedules no retry.' );
+		$payload = $crumbs[ array_search( 'invoice.workflow/payload', $labels, true ) ];
+		$this->assertSame( 1, $payload['data']['lines'] );
+		$matbao = $crumbs[ array_search( 'matbao/POST /api/invoice/create-invoice', $labels, true ) ];
+		$this->assertSame( 503, $matbao['data']['status'] );
+		$this->assertSame( 'http', $matbao['data']['error_kind'] );
+	}
+
+	public function test_status_change_breadcrumb_before_unexpected_error(): void {
+		$this->configure_matbao();
+		$this->enable_monitoring();
+		$this->http->respond_with(
+			self::CREATE_ROUTE,
+			static function (): never {
+				throw new RuntimeException( 'boom' );
+			}
+		);
+		$this->complete_and_run( $this->new_order() );
+
+		$errors = $this->events_of_level( 'error' );
+		$this->assertCount( 1, $errors );
+		$changes = array_values( array_filter( (array) $errors[0]['breadcrumbs']['values'], static fn( array $b ): bool => 'invoice status changed' === $b['message'] ) );
+		$this->assertNotEmpty( $changes );
+		$this->assertSame( 'pending', $changes[0]['data']['from'] );
+		$this->assertSame( 'sending', $changes[0]['data']['to'] );
+	}
+
+	public function test_retry_breadcrumb(): void {
+		$this->configure_matbao();
+		$this->enable_monitoring();
+		$this->http->respond_json( self::CREATE_ROUTE, 503, array( 'message' => 'busy' ) );
+
+		$this->complete_and_run( $this->new_order() );
+		Monitor::capture_message( 'probe', 'info' );
+
+		$probe = array_values( array_filter( $this->sink->events(), static fn( array $e ): bool => 'probe' === ( $e['message'] ?? $e['logentry']['message'] ?? '' ) ) );
+		$this->assertCount( 1, $probe );
+		$retry = array_values( array_filter( (array) $probe[0]['breadcrumbs']['values'], static fn( array $b ): bool => 'retry' === $b['message'] ) );
+		$this->assertCount( 1, $retry );
+		$this->assertSame( 'invoice.workflow', $retry[0]['category'] );
+		$this->assertSame( 1, $retry[0]['data']['attempt'] );
+		$this->assertSame( DraftInvoiceWorkflow::BACKOFF_SECONDS[0], $retry[0]['data']['delay'] );
+	}
+
+	public function test_breadcrumbs_carry_no_body_or_token(): void {
+		$lookup_code = 'LOOKUP-SECRET-7788';
+		$this->configure_matbao();
+		$this->enable_monitoring();
+		$this->http->respond_json( self::CREATE_ROUTE, 503, array( 'message' => 'busy' ) );
+		$this->http->respond_json( 'POST /api/invoice/download-invoice', 503, array( 'message' => 'busy' ) );
+		$this->complete_and_run( $this->new_order() );
+		$credentials = ( new CredentialStore() )->matbao();
+		$this->assertNotNull( $credentials );
+		$failure = null;
+		try {
+			( new MatbaoClient( $credentials ) )->download_invoice_pdf( 'invoice-id-secret', $lookup_code );
+		} catch ( MatbaoError $error ) {
+			$failure = $error;
+		}
+		$this->assertInstanceOf( MatbaoError::class, $failure, 'The failed request leaves a breadcrumb.' );
+		Monitor::capture_message( 'probe', 'info' );
+
+		$probe = array_values( array_filter( $this->sink->events(), static fn( array $e ): bool => 'probe' === ( $e['message'] ?? $e['logentry']['message'] ?? '' ) ) );
+		$this->assertCount( 1, $probe );
+		$crumbs = (array) $probe[0]['breadcrumbs']['values'];
+		$matbao = array_values( array_filter( $crumbs, static fn( array $c ): bool => 'matbao' === $c['category'] ) );
+		$this->assertContains( 'POST /api/invoice/download-invoice', array_column( $matbao, 'message' ) );
+		foreach ( $matbao as $crumb ) {
+			$this->assertSame( array(), array_diff( array_keys( (array) $crumb['data'] ), array( 'status', 'api_code', 'error_kind' ) ) );
+		}
+
+		$sent      = $this->sent_invoices()[0];
+		$forbidden = array( 'Bearer', 'Authorization', 'fake-token-1', $lookup_code, 'invoice-id-secret', 'DSHHDVu', 'KHMSHDon', 'MTChieu', (string) $sent['MTChieu'], self::PASSWORD, self::USERNAME );
+		$bodies    = $this->sink->raw_bodies();
+		$this->assertNotEmpty( $bodies );
+		foreach ( $bodies as $body ) {
+			foreach ( $forbidden as $value ) {
+				$this->assertStringNotContainsString( $value, $body, $value );
 			}
 		}
 	}

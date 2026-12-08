@@ -16,13 +16,15 @@ interface Backend {
 	/**
 	 * Reports an exception as an issue.
 	 *
-	 * @param \Throwable                          $e     Exception to report.
-	 * @param array<string, mixed>                $tags  Event tags (filtered by the allowlist).
-	 * @param array<int, string>                  $known Known personal values to mask in this event.
-	 * @param array<string, array<string, mixed>> $contexts Context blocks by name.
+	 * @param \Throwable                          $e           Exception to report.
+	 * @param array<string, mixed>                $tags        Event tags (filtered by the allowlist).
+	 * @param array<int, string>                  $known       Known personal values to mask in this event.
+	 * @param array<string, array<string, mixed>> $contexts    Context blocks by name.
+	 * @param string                              $level       Sentry severity (`debug`, `info`, `warning`, `error`, `fatal`).
+	 * @param array<int, string>                  $fingerprint Grouping fingerprint; empty for the default grouping.
 	 * @return string|null Event ID, or null when nothing was sent.
 	 */
-	public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts ): ?string;
+	public function capture_exception( \Throwable $e, array $tags, array $known, array $contexts, string $level, array $fingerprint ): ?string;
 
 	/**
 	 * Reports a message as an issue.
@@ -98,6 +100,27 @@ interface Backend {
 	 * @return string|null Check-in ID.
 	 */
 	public function check_in( string $slug, string $status, ?string $id, ?float $duration, array $schedule ): ?string;
+
+	/**
+	 * Records a breadcrumb, masked with the known values of the call.
+	 *
+	 * @param string               $category Breadcrumb category.
+	 * @param string               $message  Message.
+	 * @param array<string, mixed> $data     Metadata.
+	 * @param string               $level    `debug`, `info`, `warning`, `error` or `fatal`.
+	 * @param array<int, string>   $known    Known personal values to mask.
+	 */
+	public function add_breadcrumb( string $category, string $message, array $data, string $level, array $known ): void;
+
+	/**
+	 * Drops every recorded breadcrumb.
+	 */
+	public function clear_breadcrumbs(): void;
+
+	/**
+	 * Whether buffered logs are waiting for flush().
+	 */
+	public function has_pending(): bool;
 
 	/**
 	 * Sends buffered logs.

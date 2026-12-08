@@ -15,6 +15,7 @@ use LTTech\EinvoiceMatbao\Invoice\SyncOutcome;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\PdfFailureCounter;
 use WC_Order;
 
 /**
@@ -33,16 +34,18 @@ final class InvoicePdfDownload {
 	/**
 	 * Creates the handler.
 	 *
-	 * @param InvoiceRepository $repository Invoice storage.
-	 * @param MatbaoClient|null $client     Mat Bao client; built from the saved credentials when null.
-	 * @param PdfResponder      $responder  Output seam.
-	 * @param \Closure|null     $recheck    `Closure( InvoiceRecord ): SyncOutcome`; defaults to MatbaoStatusSync::sync_one().
+	 * @param InvoiceRepository      $repository Invoice storage.
+	 * @param MatbaoClient|null      $client     Mat Bao client; built from the saved credentials when null.
+	 * @param PdfResponder           $responder  Output seam.
+	 * @param \Closure|null          $recheck    `Closure( InvoiceRecord ): SyncOutcome`; defaults to MatbaoStatusSync::sync_one().
+	 * @param PdfFailureCounter|null $counter Counts repeated failures; a default one when null.
 	 */
 	public function __construct(
 		private readonly InvoiceRepository $repository = new InvoiceRepository(),
 		private readonly ?MatbaoClient $client = null,
 		private readonly PdfResponder $responder = new PdfResponder(),
 		private readonly ?\Closure $recheck = null,
+		private readonly ?PdfFailureCounter $counter = null,
 	) {
 	}
 
@@ -71,20 +74,24 @@ final class InvoicePdfDownload {
 		$order  = $this->authorize( $order_id );
 		$issued = null === $order ? null : $this->issued_record( $order );
 		if ( null === $issued ) {
-			$this->fail( $order_id, null );
+			$this->fail( $order_id, null, null );
 			return;
 		}
 		$client = $this->resolve_client();
-		$record = null === $client ? null : $this->recheck( $issued, $client );
-		if ( null === $client || null === $record ) {
-			$this->fail( $order_id, null );
+		if ( null === $client ) {
+			$this->fail( $order_id, null, 'no_client' );
+			return;
+		}
+		$record = $this->recheck( $issued, $client );
+		if ( ! $record instanceof InvoiceRecord ) {
+			$this->fail( $order_id, null, $record );
 			return;
 		}
 
 		try {
 			$bytes = $client->download_invoice_pdf( (string) $record->matbao_invoice_id, (string) $record->lookup_code );
 		} catch ( MatbaoError $error ) {
-			$this->fail( $order_id, $error );
+			$this->fail( $order_id, $error, 'download_' . $error->kind );
 			return;
 		}
 
@@ -131,22 +138,24 @@ final class InvoicePdfDownload {
 	 *
 	 * @param InvoiceRecord $record Issued invoice as read before the lookup.
 	 * @param MatbaoClient  $client Client for the default recheck.
+	 * @return InvoiceRecord|string|null The record; `recheck_<outcome>` when the lookup did not confirm; null when the re-read record is no longer valid.
 	 */
-	private function recheck( InvoiceRecord $record, MatbaoClient $client ): ?InvoiceRecord {
+	private function recheck( InvoiceRecord $record, MatbaoClient $client ): InvoiceRecord|string|null {
 		$recheck = $this->recheck ?? fn( InvoiceRecord $read ): SyncOutcome => ( new MatbaoStatusSync( $this->repository, $client ) )->sync_one( $read );
 		$outcome = $recheck( $record );
 		if ( SyncOutcome::UPDATED !== $outcome && SyncOutcome::UNCHANGED !== $outcome ) {
 			// The sync logs its own lookup failure without the order; this ties it to the download.
+			$reason = 'recheck_' . $outcome->value;
 			Monitor::log(
 				'warn',
 				'customer invoice download failed',
 				array(
 					'order_id' => $record->order_id,
-					'reason'   => 'recheck_' . $outcome->value,
+					'reason'   => $reason,
 				)
 			);
 
-			return null;
+			return $reason;
 		}
 
 		$fresh = $this->repository->find( $record->id );
@@ -165,11 +174,13 @@ final class InvoicePdfDownload {
 	/**
 	 * Shows the generic error and sends the visitor back: to the clean order page, or to the
 	 * My Account login when logged out. A Mat Bao error is logged without any response content.
+	 * Only a reason (a Mat Bao or setup failure, never an access or state refusal) is counted.
 	 *
 	 * @param int              $order_id Order ID from the URL.
 	 * @param MatbaoError|null $error    The Mat Bao error, when the download call failed.
+	 * @param string|null      $reason   Failure reason to count, or null for a refusal.
 	 */
-	private function fail( int $order_id, ?MatbaoError $error ): void {
+	private function fail( int $order_id, ?MatbaoError $error, ?string $reason ): void {
 		if ( null !== $error ) {
 			Monitor::log(
 				'warn',
@@ -180,6 +191,10 @@ final class InvoicePdfDownload {
 					'api_code'   => $error->api_code,
 				)
 			);
+		}
+
+		if ( null !== $reason ) {
+			( $this->counter ?? new PdfFailureCounter() )->record( $order_id, $reason );
 		}
 
 		wc_add_notice( __( 'Không tải được hóa đơn lúc này. Vui lòng thử lại sau hoặc liên hệ cửa hàng.', 'einvoice-matbao' ), 'error' );

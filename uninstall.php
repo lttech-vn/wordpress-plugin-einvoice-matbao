@@ -2,15 +2,13 @@
 /**
  * Runs when WordPress deletes the plugin (not on deactivation).
  *
- * Loads the Uninstaller file directly so it works without `vendor/` and without WooCommerce.
+ * Loads the entry file directly so it works without `vendor/` and without WooCommerce.
  *
  * @package EinvoiceMatbao
  */
 
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
-if ( ! class_exists( LTTech\EinvoiceMatbao\Uninstall\Uninstaller::class, false ) ) {
-	require_once __DIR__ . '/src/Uninstall/Uninstaller.php';
-}
+require_once __DIR__ . '/src/Uninstall/UninstallEntry.php';
 
-LTTech\EinvoiceMatbao\Uninstall\Uninstaller::run();
+LTTech\EinvoiceMatbao\Uninstall\UninstallEntry::run( __DIR__ );

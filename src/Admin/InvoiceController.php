@@ -19,6 +19,7 @@ use LTTech\EinvoiceMatbao\Invoice\Redactor;
 use LTTech\EinvoiceMatbao\Invoice\SyncOutcome;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
+use LTTech\EinvoiceMatbao\Monitoring\AdminFailure;
 use LTTech\EinvoiceMatbao\Settings;
 use WC_Order;
 use WP_REST_Request;
@@ -161,6 +162,7 @@ final class InvoiceController {
 		try {
 			$found = ( new MatbaoClient( $credentials ) )->find_invoices_by_reference( $invoice->reference, $invoice->template_form, $invoice->template_series );
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'invoices.check_status', $invoice->order_id );
 			return Fragment::error( __( 'Không tra cứu được trạng thái trên Mắt Bão.', 'einvoice-matbao' ), 422, Redactor::redact( $error->getMessage() ) );
 		}
 
@@ -294,6 +296,7 @@ final class InvoiceController {
 		try {
 			$found = ( new MatbaoClient( $credentials ) )->find_invoices_by_reference( $invoice->reference, $invoice->template_form, $invoice->template_series );
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'invoices.resend_lost_draft', $invoice->order_id );
 			return Fragment::error( __( 'Không tra cứu được Mắt Bão nên không gửi lại.', 'einvoice-matbao' ), 422, Redactor::redact( $error->getMessage() ) );
 		}
 
@@ -325,6 +328,7 @@ final class InvoiceController {
 		try {
 			$found = ( new MatbaoClient( $credentials ) )->find_invoices_by_reference( $invoice->reference, $invoice->template_form, $invoice->template_series );
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'invoices.resend_template_change', $invoice->order_id );
 			return Fragment::error( __( 'Không tra cứu được Mắt Bão nên không gửi lại.', 'einvoice-matbao' ), 422, Redactor::redact( $error->getMessage() ) );
 		}
 

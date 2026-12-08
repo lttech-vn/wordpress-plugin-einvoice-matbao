@@ -83,11 +83,13 @@ wp config set EINVOICE_MATBAO_SENTRY_ENABLED true --raw --type=constant
 # shellcheck disable=SC2016 # PHP code for wp eval: $id, $sent, ... are PHP variables.
 wp eval 'use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 if ( ! Monitor::is_active() ) { fwrite( STDERR, "Monitoring is not active\n" ); exit( 1 ); }
+Monitor::breadcrumb( "smoke", "smoke crumb" );
 $id = Monitor::send_test_event();
 if ( 1 !== preg_match( "/^[0-9a-f]{32}$/", (string) $id ) ) { fwrite( STDERR, "send_test_event() returned no event ID\n" ); exit( 1 ); }
 $files = glob( "/tmp/sentry-sink/*.envelope" ) ?: array();
 $sent  = implode( "\n", array_map( "file_get_contents", $files ) );
 if ( ! str_contains( $sent, "POST /api/7/envelope/" ) || ! str_contains( $sent, $id ) || ! str_contains( $sent, Monitor::TEST_EVENT_MESSAGE ) ) { fwrite( STDERR, "The fake ingest did not receive the test event\n" ); exit( 1 ); }
+if ( ! str_contains( $sent, "\"breadcrumbs\"" ) || ! str_contains( $sent, "smoke crumb" ) ) { fwrite( STDERR, "The test event carries no breadcrumb\n" ); exit( 1 ); }
 // The other SDK paths (tracing, logs, cron check-ins) through the scoped code as well.
 $check_in = Monitor::check_in( "in_progress" );
 Monitor::start_transaction( "smoke", "smoke.run" );
@@ -101,12 +103,14 @@ foreach ( array( "\"type\":\"transaction\"", "\"type\":\"log\"", "\"type\":\"che
 	if ( ! str_contains( $sent, $item ) ) { fwrite( STDERR, "The fake ingest received no $item envelope item\n" ); exit( 1 ); }
 }
 echo "test event $id, transaction, logs and check-ins received by the fake ingest\n";'
-wp config delete EINVOICE_MATBAO_SENTRY_DSN --type=constant
-wp config delete EINVOICE_MATBAO_SENTRY_ENABLED --type=constant
 wp eval 'echo "WP " . get_bloginfo( "version" ) . ", PHP " . PHP_VERSION . ", WooCommerce " . WC_VERSION . "\n";'
 
 wp plugin deactivate einvoice-matbao
+# The monitoring constants stay until after the uninstall, so UninstallEntry has to resolve the backend without the main plugin file.
+# The debug.log check below only catches monitoring failures raised during the run or the uninstall.
 wp plugin uninstall einvoice-matbao
+wp config delete EINVOICE_MATBAO_SENTRY_DSN --type=constant
+wp config delete EINVOICE_MATBAO_SENTRY_ENABLED --type=constant
 if [ -n "$(wp option list --search='einvoice_matbao_credentials' --field=option_name)" ]; then
 	echo "Uninstall left the credentials option behind." >&2
 	exit 1
@@ -117,6 +121,11 @@ log="$(wpx cat /var/www/html/wp-content/debug.log)"
 if printf '%s\n' "$log" | grep -E "PHP (Fatal error|Parse error|Warning|Notice)" | grep -F "einvoice-matbao" >/dev/null; then
 	echo "Plugin raised PHP errors:" >&2
 	printf '%s\n' "$log" | grep -F "einvoice-matbao" >&2
+	exit 1
+fi
+if printf '%s\n' "$log" | grep -F "einvoice-matbao: monitoring failed" >/dev/null; then
+	echo "Monitoring failed during the run or the uninstall:" >&2
+	printf '%s\n' "$log" | grep -F "einvoice-matbao: monitoring failed" >&2
 	exit 1
 fi
 echo "Checked: no PHP errors from the plugin in debug.log."

@@ -13,6 +13,8 @@ use LTTech\EinvoiceMatbao\Buyer\BuyerInput;
 use LTTech\EinvoiceMatbao\Buyer\BuyerRequestStore;
 use LTTech\EinvoiceMatbao\Buyer\BuyerRules;
 use LTTech\EinvoiceMatbao\Encryption;
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
+use LTTech\EinvoiceMatbao\Monitoring\OrderRedaction;
 use WC_Order;
 use WP_REST_Request;
 
@@ -27,6 +29,9 @@ final class BlocksCheckout {
 
 	public const EXTENSION_NAMESPACE = 'einvoice-matbao';
 
+	/** Hook whose callback stores the request; the `hook` tag of its failures. */
+	private const STORE_HOOK = 'woocommerce_store_api_checkout_update_order_from_request';
+
 	/**
 	 * Hooks the Store API once WooCommerce Blocks is loaded.
 	 */
@@ -37,7 +42,7 @@ final class BlocksCheckout {
 			add_action( 'woocommerce_blocks_loaded', array( self::class, 'register_extension' ) );
 		}
 
-		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( self::class, 'save_to_order' ), 10, 2 );
+		add_action( self::STORE_HOOK, array( self::class, 'save_to_order' ), 10, 2 );
 		add_action( 'woocommerce_blocks_checkout_block_registration', array( self::class, 'register_integration' ) );
 		add_action( 'init', array( self::class, 'register_block' ) );
 	}
@@ -46,17 +51,22 @@ final class BlocksCheckout {
 	 * Registers the write-only checkout extension schema.
 	 */
 	public static function register_extension(): void {
-		if ( ! function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
-			return;
-		}
+		HookGuard::run(
+			'woocommerce_blocks_loaded',
+			static function (): void {
+				if ( ! function_exists( 'woocommerce_store_api_register_endpoint_data' ) ) {
+					return;
+				}
 
-		woocommerce_store_api_register_endpoint_data(
-			array(
-				'endpoint'        => 'checkout',
-				'namespace'       => self::EXTENSION_NAMESPACE,
-				'schema_callback' => array( self::class, 'schema' ),
-				'schema_type'     => ARRAY_A,
-			)
+				woocommerce_store_api_register_endpoint_data(
+					array(
+						'endpoint'        => 'checkout',
+						'namespace'       => self::EXTENSION_NAMESPACE,
+						'schema_callback' => array( self::class, 'schema' ),
+						'schema_type'     => ARRAY_A,
+					)
+				);
+			}
 		);
 	}
 
@@ -98,16 +108,26 @@ final class BlocksCheckout {
 	 * @param object $registry WooCommerce Blocks integration registry.
 	 */
 	public static function register_integration( object $registry ): void {
-		if ( method_exists( $registry, 'register' ) ) {
-			$registry->register( new BlocksIntegration() );
-		}
+		HookGuard::run(
+			'woocommerce_blocks_checkout_block_registration',
+			static function () use ( $registry ): void {
+				if ( method_exists( $registry, 'register' ) ) {
+					$registry->register( new BlocksIntegration() );
+				}
+			}
+		);
 	}
 
 	/**
 	 * Registers the inner block of the Checkout block.
 	 */
 	public static function register_block(): void {
-		register_block_type( dirname( EINVOICE_MATBAO_FILE ) . '/assets/blocks/invoice-request' );
+		HookGuard::run(
+			'init',
+			static function (): void {
+				register_block_type( dirname( EINVOICE_MATBAO_FILE ) . '/assets/blocks/invoice-request' );
+			}
+		);
 	}
 
 	/**
@@ -126,32 +146,53 @@ final class BlocksCheckout {
 			return;
 		}
 
-		$store = new BuyerRequestStore();
-		$data  = self::posted( $request );
-		if ( true !== ( $data['request_invoice'] ?? null ) ) {
-			$store->clear( $order );
-			return;
-		}
+		$data = self::posted( $request );
 
-		$text       = static fn( string $key ): string => is_string( $data[ $key ] ?? null ) ? sanitize_text_field( $data[ $key ] ) : '';
-		$encryption = new Encryption();
-		$input      = new BuyerInput(
-			$text( 'buyer_type' ),
-			trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
-			$text( 'business_name' ),
-			$text( 'tax_code' ),
-			BillingAddress::from_order( $order ),
-			$text( 'id_number' ),
-			trim( $order->get_billing_phone() ),
-			trim( $order->get_billing_email() ),
+		// Only unexpected failures are guarded: the guarded part hands the validation message back and
+		// the intentional RouteException is thrown outside it, so it is neither reported nor sent.
+		$invalid = HookGuard::run(
+			self::STORE_HOOK,
+			static function () use ( $order, $data ): ?string {
+				$store = new BuyerRequestStore();
+				if ( true !== ( $data['request_invoice'] ?? null ) ) {
+					$store->clear( $order );
+					return null;
+				}
+
+				$text       = static fn( string $key ): string => is_string( $data[ $key ] ?? null ) ? sanitize_text_field( $data[ $key ] ) : '';
+				$encryption = new Encryption();
+				$input      = new BuyerInput(
+					$text( 'buyer_type' ),
+					trim( $order->get_billing_first_name() . ' ' . $order->get_billing_last_name() ),
+					$text( 'business_name' ),
+					$text( 'tax_code' ),
+					BillingAddress::from_order( $order ),
+					$text( 'id_number' ),
+					trim( $order->get_billing_phone() ),
+					trim( $order->get_billing_email() ),
+				);
+
+				$errors = BuyerRules::validate( $input, $encryption->is_available() );
+				if ( array() !== $errors ) {
+					return implode( ' ', $errors );
+				}
+
+				$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
+				return null;
+			},
+			static function () use ( $order, $data ): array {
+				$posted = array( $data['business_name'] ?? null, $data['tax_code'] ?? null, $data['id_number'] ?? null );
+
+				return array_merge(
+					OrderRedaction::values_for_order( $order ),
+					array_values( array_filter( $posted, static fn( mixed $value ): bool => is_string( $value ) && '' !== $value ) )
+				);
+			}
 		);
 
-		$errors = BuyerRules::validate( $input, $encryption->is_available() );
-		if ( array() !== $errors ) {
-			throw new RouteException( 'einvoice_buyer_invalid', esc_html( implode( ' ', $errors ) ), 400 );
+		if ( null !== $invalid ) {
+			throw new RouteException( 'einvoice_buyer_invalid', esc_html( $invalid ), 400 );
 		}
-
-		$store->save( $order, BuyerRequestStore::from_input( $input, $encryption ) );
 	}
 
 	/**

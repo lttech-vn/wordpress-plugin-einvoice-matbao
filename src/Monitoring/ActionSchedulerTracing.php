@@ -70,6 +70,7 @@ final class ActionSchedulerTracing {
 				return;
 			}
 
+			Monitor::begin_unit();
 			$hook     = $action->get_hook();
 			$recovery = DraftInvoiceWorkflow::RECOVERY_ACTION === $hook;
 			$first    = $action->get_args()[0] ?? null;

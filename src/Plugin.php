@@ -23,7 +23,7 @@ final class Plugin {
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce_compatibility' ) );
 		add_action( 'init', array( self::class, 'load_textdomain' ) );
 		add_action( 'plugins_loaded', array( self::class, 'boot' ) );
-		register_activation_hook( EINVOICE_MATBAO_FILE, array( Invoice\Schema::class, 'install' ) );
+		register_activation_hook( EINVOICE_MATBAO_FILE, array( self::class, 'activate' ) );
 		register_deactivation_hook( EINVOICE_MATBAO_FILE, array( self::class, 'deactivate' ) );
 	}
 
@@ -36,7 +36,7 @@ final class Plugin {
 			return;
 		}
 
-		Invoice\Schema::maybe_install();
+		Monitoring\SchemaGuard::maybe_upgrade();
 		Invoice\DraftInvoiceWorkflow::register();
 		Invoice\MatbaoStatusSync::register();
 		Checkout\ClassicCheckout::register();
@@ -62,6 +62,13 @@ final class Plugin {
 			Admin\OrderListInvoiceFilter::register();
 			Admin\ProductUnitField::register();
 		}
+	}
+
+	/**
+	 * Activation hook target: installs the schema, reporting failures.
+	 */
+	public static function activate(): void {
+		Monitoring\SchemaGuard::install( 'activate' );
 	}
 
 	/**

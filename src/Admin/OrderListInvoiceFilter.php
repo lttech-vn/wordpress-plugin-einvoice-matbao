@@ -9,6 +9,7 @@ namespace LTTech\EinvoiceMatbao\Admin;
 
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\Schema;
+use LTTech\EinvoiceMatbao\Monitoring\HookGuard;
 use WP_Query;
 
 /**
@@ -40,15 +41,27 @@ final class OrderListInvoiceFilter {
 	 * @param string $post_type Post type being listed.
 	 */
 	public static function render_legacy_dropdown( string $post_type ): void {
-		if ( 'shop_order' === $post_type ) {
-			self::render_dropdown();
-		}
+		HookGuard::run(
+			'restrict_manage_posts',
+			static function () use ( $post_type ): void {
+				if ( 'shop_order' === $post_type ) {
+					self::print_dropdown();
+				}
+			}
+		);
 	}
 
 	/**
 	 * Prints the dropdown.
 	 */
 	public static function render_dropdown(): void {
+		HookGuard::run( 'woocommerce_order_list_table_restrict_manage_orders', self::print_dropdown( ... ) );
+	}
+
+	/**
+	 * Prints the dropdown (body of both render callbacks, so one failure is reported once).
+	 */
+	private static function print_dropdown(): void {
 		if ( ! current_user_can( SettingsPage::CAPABILITY ) ) {
 			return;
 		}
@@ -68,12 +81,17 @@ final class OrderListInvoiceFilter {
 	 * @return array<string, mixed>
 	 */
 	public static function filter_hpos_query_args( array $args ): array {
-		$statuses = self::selected_statuses();
-		if ( null !== $statuses ) {
-			$args[ self::QUERY_VAR ] = $statuses;
-		}
+		return HookGuard::run(
+			'woocommerce_order_list_table_prepare_items_query_args',
+			static function () use ( $args ): array {
+				$statuses = self::selected_statuses();
+				if ( null !== $statuses ) {
+					$args[ self::QUERY_VAR ] = $statuses;
+				}
 
-		return $args;
+				return $args;
+			}
+		);
 	}
 
 	/**
@@ -87,17 +105,22 @@ final class OrderListInvoiceFilter {
 	 * @return array<string, string>
 	 */
 	public static function filter_hpos_clauses( array $clauses, mixed $query, array $args ): array {
-		$statuses = $args[ self::QUERY_VAR ] ?? null;
-		if ( ! is_array( $statuses ) || array() === $statuses ) {
-			return $clauses;
-		}
+		return HookGuard::run(
+			'woocommerce_orders_table_query_clauses',
+			static function () use ( $clauses, $args ): array {
+				$statuses = $args[ self::QUERY_VAR ] ?? null;
+				if ( ! is_array( $statuses ) || array() === $statuses ) {
+					return $clauses;
+				}
 
-		global $wpdb;
+				global $wpdb;
 
-		// The HPOS orders table, as OrdersTableDataStore::get_orders_table_name() names it.
-		$clauses['where'] = '(' . ( $clauses['where'] ?? '1=1' ) . ') AND ' . self::exists_clause( $wpdb->prefix . 'wc_orders.id', $statuses );
+				// The HPOS orders table, as OrdersTableDataStore::get_orders_table_name() names it.
+				$clauses['where'] = '(' . ( $clauses['where'] ?? '1=1' ) . ') AND ' . self::exists_clause( $wpdb->prefix . 'wc_orders.id', $statuses );
 
-		return $clauses;
+				return $clauses;
+			}
+		);
 	}
 
 	/**
@@ -106,14 +129,19 @@ final class OrderListInvoiceFilter {
 	 * @param WP_Query $query Query.
 	 */
 	public static function filter_legacy_query( WP_Query $query ): void {
-		if ( ! is_admin() || ! $query->is_main_query() || 'shop_order' !== $query->get( 'post_type' ) ) {
-			return;
-		}
+		HookGuard::run(
+			'pre_get_posts',
+			static function () use ( $query ): void {
+				if ( ! is_admin() || ! $query->is_main_query() || 'shop_order' !== $query->get( 'post_type' ) ) {
+					return;
+				}
 
-		$statuses = self::selected_statuses();
-		if ( null !== $statuses ) {
-			$query->set( self::QUERY_VAR, $statuses );
-		}
+				$statuses = self::selected_statuses();
+				if ( null !== $statuses ) {
+					$query->set( self::QUERY_VAR, $statuses );
+				}
+			}
+		);
 	}
 
 	/**
@@ -123,14 +151,19 @@ final class OrderListInvoiceFilter {
 	 * @param WP_Query $query Query.
 	 */
 	public static function filter_legacy_where( string $where, WP_Query $query ): string {
-		$statuses = $query->get( self::QUERY_VAR );
-		if ( ! is_array( $statuses ) || array() === $statuses ) {
-			return $where;
-		}
+		return HookGuard::run(
+			'posts_where',
+			static function () use ( $where, $query ): string {
+				$statuses = $query->get( self::QUERY_VAR );
+				if ( ! is_array( $statuses ) || array() === $statuses ) {
+					return $where;
+				}
 
-		global $wpdb;
+				global $wpdb;
 
-		return $where . ' AND ' . self::exists_clause( $wpdb->posts . '.ID', $statuses );
+				return $where . ' AND ' . self::exists_clause( $wpdb->posts . '.ID', $statuses );
+			}
+		);
 	}
 
 	/**

@@ -16,6 +16,7 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Lark\LarkClient;
 use LTTech\EinvoiceMatbao\Lark\LarkError;
 use LTTech\EinvoiceMatbao\Monitoring\CaughtFailure;
+use LTTech\EinvoiceMatbao\Monitoring\LarkRedaction;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Settings;
 
@@ -127,7 +128,10 @@ final class InvoiceAlerts {
 			}
 			AlertStore::set( $key, 'lark', 'failed' );
 			error_log( 'einvoice-matbao: Lark alert failed (' . get_class( $failure ) . ').' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
-			CaughtFailure::report( $failure, 'invoice_alerts', 'Lark alert failed', $alert['order_id'] );
+			Monitor::with_known_values(
+				LarkRedaction::values( ... ),
+				static fn() => CaughtFailure::report( $failure, 'invoice_alerts', 'Lark alert failed', $alert['order_id'] )
+			);
 		}
 	}
 

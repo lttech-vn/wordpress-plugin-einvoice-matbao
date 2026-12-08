@@ -7,6 +7,8 @@
 
 namespace LTTech\EinvoiceMatbao\Invoice;
 
+use LTTech\EinvoiceMatbao\Uninstall\Uninstaller;
+
 /**
  * Creates and upgrades the plugin tables with dbDelta (ADR 0002). One invoice row per order
  * (`UNIQUE(order_id)`); attempts record every create call made for that invoice.
@@ -41,6 +43,28 @@ final class Schema {
 		if ( self::VERSION !== get_option( self::VERSION_OPTION ) ) {
 			self::install();
 		}
+	}
+
+	/**
+	 * Plugin tables (unprefixed names) that do not exist.
+	 *
+	 * @param (callable(string): bool)|null $exists Existence check of a prefixed table name; default `SHOW TABLES LIKE`.
+	 * @return list<string>
+	 */
+	public static function missing_tables( ?callable $exists = null ): array {
+		global $wpdb;
+
+		$exists ??= static fn( string $table ): bool => $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- schema check.
+
+		$missing = array();
+		// Same names as the uninstaller drops; both lists must stay equal.
+		foreach ( Uninstaller::TABLES as $table ) {
+			if ( ! $exists( $wpdb->prefix . $table ) ) {
+				$missing[] = $table;
+			}
+		}
+
+		return $missing;
 	}
 
 	/**

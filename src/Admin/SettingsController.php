@@ -17,6 +17,7 @@ use LTTech\EinvoiceMatbao\Matbao\MatbaoClient;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoCredentials;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoError;
 use LTTech\EinvoiceMatbao\Matbao\MatbaoTemplate;
+use LTTech\EinvoiceMatbao\Monitoring\AdminFailure;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
 use LTTech\EinvoiceMatbao\Monitoring\MonitoringConfig;
 use LTTech\EinvoiceMatbao\Monitoring\SentryDsn;
@@ -206,6 +207,7 @@ final class SettingsController {
 		try {
 			( new MatbaoClient( $credentials ) )->test_connection();
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'settings.test_matbao' );
 			return self::matbao_error( $error );
 		}
 
@@ -224,6 +226,7 @@ final class SettingsController {
 		try {
 			$templates = $this->vat_templates( $credentials );
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'settings.list_templates' );
 			return self::matbao_error( $error );
 		}
 
@@ -249,6 +252,7 @@ final class SettingsController {
 		try {
 			$templates = $this->vat_templates( $credentials );
 		} catch ( MatbaoError $error ) {
+			AdminFailure::report( $error, 'settings.save_template' );
 			return self::matbao_error( $error );
 		}
 
@@ -476,6 +480,7 @@ final class SettingsController {
 				)
 			);
 		} catch ( LarkError $error ) {
+			AdminFailure::report( $error, 'settings.test_lark' );
 			return Fragment::response(
 				Fragment::notice(
 					Fragment::STATUS_ERROR,
