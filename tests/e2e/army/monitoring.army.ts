@@ -36,6 +36,22 @@ describe("monitoring card", { serial: false, agent: "admin" }, () => {
 		await expect(screen.getByRole("button", "Gửi event thử")).toBeVisible();
 	});
 
+	test("keeps the request path sample rate saved from the form", async ({ screen, app }) => {
+		await screen.getByLabel("Tỉ lệ lấy mẫu checkout/lưu đơn").fill("0.3");
+		await screen.getByRole("button", "Lưu cấu hình").tap();
+		await expect(okNotice(screen)).toContainText("Đã lưu cấu hình giám sát lỗi.");
+
+		await app.open(PAGES.notifications);
+		await expect(screen.getByLabel("Tỉ lệ lấy mẫu checkout/lưu đơn")).toHaveValue("0.3");
+	});
+
+	test("shows the request path rate from wp-config as read only", async ({ screen, app }) => {
+		await seam({ app }, "/monitoring/constants", { constants: { EINVOICE_MATBAO_SENTRY_REQUEST_SAMPLE_RATE: 0.5 } });
+		await app.open(PAGES.notifications);
+		await expect(screen.getByLabel("Tỉ lệ lấy mẫu checkout/lưu đơn")).toHaveValue("0.5");
+		await expect(screen.getByText("Đặt trong wp-config", { exact: false })).toBeVisible();
+	});
+
 	test("refuses a test event while monitoring is off", async ({ screen }) => {
 		await screen.getByRole("button", "Gửi event thử").tap();
 		await expect(errorNotice(screen)).toContainText("Cần bật giám sát và nhập DSN hợp lệ");
