@@ -14,11 +14,11 @@ Blocked by: none
 
 Blocked by: 1
 
-- [ ] 2.0 `InvoiceRepository::describe()`: `%i` → tên bảng, literal trong nháy → `%s`, `= NULL` → `= %s`, danh sách placeholder trong `IN (…)` → một placeholder; test với template của `due_for_status_sync`, `record_matbao_status`, `touch_matbao_checked`
-- [ ] 2.1 Thêm `SqlShape::of()` (`src/Monitoring/SqlShape.php`): literal trong nháy → `[filtered]`, token số đứng riêng → `%d`; test các scenario của `Database span values filtered`
-- [ ] 2.2 `SentryBackend::span()` và `scrub_spans()` áp `SqlShape` cho span op `db*`
-- [ ] 2.3 `InvoiceRepository`: helper private `query_span()` bọc mọi lời gọi `$wpdb` bằng span `db.sql.query` (template với tên bảng thật, `IN (%s)` cho danh sách động, template dựng từ tên cột cho `update()`/`insert()`), data `db.system`/`db.operation`
-- [ ] 2.4 Test `TracingTest`: claim, attempts lặp có cùng description, không span DB nào chứa ID/giá trị, không span cho truy vấn WooCommerce, lỗi tạo span không làm claim chạy hai lần
+- [x] 2.0 `InvoiceRepository::describe()`: `%i` → tên bảng, literal trong nháy → `%s`, `= NULL` → `= %s`, danh sách placeholder trong `IN (…)` → một placeholder; test với template của `due_for_status_sync`, `record_matbao_status`, `touch_matbao_checked`
+- [x] 2.1 Thêm `SqlShape::of()` (`src/Monitoring/SqlShape.php`): literal trong nháy → `[filtered]`, token số đứng riêng → `%d`; test các scenario của `Database span values filtered`
+- [x] 2.2 `SentryBackend::span()` và `scrub_spans()` áp `SqlShape` cho span op `db*`
+- [x] 2.3 `InvoiceRepository`: helper private `query_span()` bọc mọi lời gọi `$wpdb` bằng span `db.sql.query` (template với tên bảng thật, `IN (%s)` cho danh sách động, template dựng từ tên cột cho `update()`/`insert()`), data `db.system`/`db.operation`
+- [x] 2.4 Test `TracingTest`: claim, attempts lặp có cùng description, không span DB nào chứa ID/giá trị, không span cho truy vấn WooCommerce, lỗi tạo span không làm claim chạy hai lần
 
 ## 3. Workflow spans, queue latency and invoice metrics
 
