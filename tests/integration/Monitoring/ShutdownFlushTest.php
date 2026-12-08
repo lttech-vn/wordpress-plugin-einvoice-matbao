@@ -10,6 +10,11 @@ namespace LTTech\EinvoiceMatbao\Tests\Integration\Monitoring;
 use ArrayObject;
 use LTTech\EinvoiceMatbao\Monitoring\Backend;
 use LTTech\EinvoiceMatbao\Monitoring\Monitor;
+use LTTech\EinvoiceMatbao\Monitoring\MonitoringConfig;
+use LTTech\EinvoiceMatbao\Monitoring\Scrubber;
+use LTTech\EinvoiceMatbao\Monitoring\SendBudget;
+use LTTech\EinvoiceMatbao\Monitoring\SentryBackend;
+use LTTech\EinvoiceMatbao\Monitoring\WpHttpClient;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\MonitoringFixture;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
@@ -23,7 +28,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 	use MonitoringFixture;
 
 	public function tear_down(): void {
-		Monitor::reset_for_tests();
+		$this->reset_monitoring();
 		parent::tear_down();
 	}
 
@@ -33,7 +38,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		Monitor::flush_at_shutdown();
 
-		$this->assertSame( array( 'finish', 'flush' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'finish', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
 	}
 
 	public function test_no_finish_function_flushes_synchronously(): void {
@@ -42,7 +47,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		Monitor::flush_at_shutdown();
 
-		$this->assertSame( array( 'flush' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
 	}
 
 	public function test_throwing_finish_still_flushes(): void {
@@ -56,7 +61,7 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 
 		$log = self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
 
-		$this->assertSame( array( 'flush' ), $calls->getArrayCopy() );
+		$this->assertSame( array( 'discard', 'budget', 'flush', 'send_deferred' ), $calls->getArrayCopy() );
 		$this->assertStringContainsString( 'monitoring failed (RuntimeException)', $log );
 	}
 
@@ -67,6 +72,80 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 		Monitor::flush_at_shutdown();
 
 		$this->assertNotContains( 'finish', $calls->getArrayCopy() );
+	}
+
+	public function test_slow_server_total_under_three_seconds(): void {
+		$clock = 0.0;
+		$now   = static function () use ( &$clock ): float {
+			return $clock;
+		};
+		$http  = FakeHttp::install();
+		$sink  = SentrySink::install( $http );
+		$http->respond_with(
+			'POST /api/3/envelope/',
+			static function () use ( &$clock ): array {
+				$clock += 2.0;
+
+				return FakeHttp::json_response( 200, array() );
+			}
+		);
+		$this->enable_monitoring( 1.0 );
+		$budget  = new SendBudget( $now );
+		$client  = new WpHttpClient( static fn(): int => 1_800_000_000, $budget );
+		$backend = new SentryBackend( MonitoringConfig::current(), new Scrubber(), $client, $budget );
+		Monitor::reset_for_tests( $backend, static fn() => null );
+
+		Monitor::log( 'info', 'slow log' );
+		Monitor::metric( 'counter', 'einvoice.slow', 1.0 );
+		foreach ( array( 'one', 'two' ) as $name ) {
+			Monitor::start_transaction( $name, 'function.wp_hook', true );
+			Monitor::finish_transaction();
+		}
+
+		Monitor::flush_at_shutdown();
+		$http->uninstall();
+
+		$this->assertLessThanOrEqual( 3.0 + 2.0, $clock );
+		$this->assertSame( 0, count( $sink->transactions() ) );
+		$this->assertGreaterThanOrEqual( 1, $sink->request_count() );
+		$this->assertLessThanOrEqual( 2, $sink->request_count() );
+	}
+
+	public function test_no_finish_request_discards_deferred_but_sends_logs(): void {
+		$http = FakeHttp::install();
+		$sink = SentrySink::install( $http );
+		$this->enable_monitoring( 1.0 );
+		Monitor::reset_for_tests( new SentryBackend( MonitoringConfig::current(), new Scrubber() ), false );
+
+		Monitor::log( 'info', 'kept log' );
+		Monitor::start_transaction( 'request', 'http.server', true );
+		Monitor::finish_transaction();
+		Monitor::flush_at_shutdown();
+		$http->uninstall();
+
+		$this->assertCount( 0, $sink->transactions() );
+		$this->assertNotEmpty( $sink->logs() );
+	}
+
+	public function test_throwing_finish_discards_deferred_and_flushes(): void {
+		$http = FakeHttp::install();
+		$sink = SentrySink::install( $http );
+		$this->enable_monitoring( 1.0 );
+		Monitor::reset_for_tests(
+			new SentryBackend( MonitoringConfig::current(), new Scrubber() ),
+			static function (): void {
+				throw new \RuntimeException( 'finish failed' );
+			}
+		);
+
+		Monitor::log( 'info', 'kept log' );
+		Monitor::start_transaction( 'request', 'http.server', true );
+		Monitor::finish_transaction();
+		self::error_log_of( static fn() => Monitor::flush_at_shutdown() );
+		$http->uninstall();
+
+		$this->assertCount( 0, $sink->transactions() );
+		$this->assertNotEmpty( $sink->logs() );
 	}
 
 	public function test_registered_at_php_int_max(): void {
@@ -137,21 +216,24 @@ final class ShutdownFlushTest extends WP_UnitTestCase {
 			public function set_transaction_data( array $data ): void {
 			}
 
-			public function discard_deferred(): void {
-			}
-
-			public function send_deferred(): void {
-			}
-
-			public function begin_send_budget( float $seconds ): void {
-			}
-
 			public function has_pending(): bool {
 				return $this->pending;
 			}
 
 			public function flush(): void {
 				$this->calls->append( 'flush' );
+			}
+
+			public function discard_deferred(): void {
+				$this->calls->append( 'discard' );
+			}
+
+			public function send_deferred(): void {
+				$this->calls->append( 'send_deferred' );
+			}
+
+			public function begin_send_budget( float $seconds ): void {
+				$this->calls->append( 'budget' );
 			}
 		};
 	}

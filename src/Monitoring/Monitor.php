@@ -25,6 +25,11 @@ final class Monitor {
 	/**
 	 * Log levels whose breadcrumb level has a different name.
 	 */
+	/**
+	 * Total seconds the shutdown flush may spend sending.
+	 */
+	private const SHUTDOWN_SEND_BUDGET = 3.0;
+
 	private const BREADCRUMB_LEVELS = array(
 		'trace' => 'debug',
 		'warn'  => 'warning',
@@ -580,15 +585,23 @@ final class Monitor {
 		// Separate guards: a failing finish must not skip the flush.
 		$pending = self::guard( static fn( Backend $backend ): bool => $backend->has_pending() );
 		if ( true === $pending ) {
-			self::guard( static fn() => self::finish_response() );
+			$closed = self::guard( static fn(): bool => self::finish_response() );
+			if ( true !== $closed ) {
+				// Without a closed response the visitor would wait for the trace: drop it.
+				self::guard( static fn( Backend $backend ) => $backend->discard_deferred() );
+			}
 		}
+		self::guard( static fn( Backend $backend ) => $backend->begin_send_budget( self::SHUTDOWN_SEND_BUDGET ) );
 		self::guard( static fn( Backend $backend ) => $backend->flush() );
+		self::guard( static fn( Backend $backend ) => $backend->send_deferred() );
 	}
 
 	/**
 	 * Closes the HTTP response so the visitor does not wait for the flush, when the SAPI allows it.
+	 *
+	 * @return bool True when a finish function ran without throwing.
 	 */
-	private static function finish_response(): void {
+	private static function finish_response(): bool {
 		$finish = self::$finish_request;
 		if ( null === $finish ) {
 			foreach ( array( 'fastcgi_finish_request', 'litespeed_finish_request' ) as $function ) {
@@ -598,9 +611,12 @@ final class Monitor {
 				}
 			}
 		}
-		if ( $finish instanceof \Closure ) {
-			$finish();
+		if ( ! $finish instanceof \Closure ) {
+			return false;
 		}
+		$finish();
+
+		return true;
 	}
 
 	/**

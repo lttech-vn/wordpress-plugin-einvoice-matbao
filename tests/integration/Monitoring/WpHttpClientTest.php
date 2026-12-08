@@ -7,6 +7,7 @@
 
 namespace LTTech\EinvoiceMatbao\Tests\Integration\Monitoring;
 
+use LTTech\EinvoiceMatbao\Monitoring\SendBudget;
 use LTTech\EinvoiceMatbao\Monitoring\WpHttpClient;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\FakeHttp;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\SentrySink;
@@ -95,6 +96,58 @@ final class WpHttpClientTest extends WP_UnitTestCase {
 		do_action_ref_array( 'requests-requests.before_request', array( &$url, &$headers, &$data, &$type, &$options ) ); // phpcs:ignore WordPress.NamingConventions.ValidHookName.UseUnderscores, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core's Requests hook, invoked as WP_HTTP_Requests_Hooks does.
 
 		return $options['connect_timeout'];
+	}
+
+	public function test_budget_caps_timeout_and_connect_timeout(): void {
+		$clock  = 10.0;
+		$budget = new SendBudget(
+			static function () use ( &$clock ): float {
+				return $clock;
+			}
+		);
+		$budget->begin( 3.0 );
+		$clock = 11.8;
+		$seen  = null;
+		$this->http->respond_with(
+			'POST /api/3/envelope/',
+			function ( array $args, string $url ) use ( &$seen ): array {
+				$seen = self::connect_timeout_for( $url );
+
+				return FakeHttp::json_response( 200, array() );
+			}
+		);
+
+		self::send( new WpHttpClient( static fn(): int => self::T0, $budget ) );
+
+		$this->assertEqualsWithDelta( 1.2, $this->http->raw_requests()[0]['args']['timeout'], 0.0001 );
+		$this->assertEqualsWithDelta( 1.2, $seen, 0.0001 );
+	}
+
+	public function test_exhausted_budget_sends_nothing_and_keeps_breaker_closed(): void {
+		$clock  = 0.0;
+		$budget = new SendBudget(
+			static function () use ( &$clock ): float {
+				return $clock;
+			}
+		);
+		$budget->begin( 3.0 );
+		$clock = 2.99;
+		$time  = self::T0;
+		$http  = new WpHttpClient(
+			static function () use ( &$time ): int {
+				return $time;
+			},
+			$budget
+		);
+
+		$this->assertSame( 0, self::send( $http ) );
+		$this->assertCount( 0, $this->http->raw_requests() );
+		$this->assertSame( 0, (int) get_option( Uninstaller::SENTRY_BACKOFF_OPTION, 0 ) );
+
+		$budget->begin( 3.0 );
+		$time += 10;
+		$this->assertSame( 200, self::send( $http ) );
+		$this->assertCount( 1, $this->http->raw_requests() );
 	}
 
 	public function test_connect_timeout_applies_to_sentry_url_only_during_request(): void {

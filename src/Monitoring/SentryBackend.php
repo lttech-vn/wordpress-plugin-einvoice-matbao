@@ -133,6 +133,13 @@ final class SentryBackend implements Backend {
 	private DeferredTransactions $deferred;
 
 	/**
+	 * Total time allowed for sending at shutdown.
+	 *
+	 * @var SendBudget
+	 */
+	private SendBudget $budget;
+
+	/**
 	 * Known values of the buffered metrics, applied to the trace metadata of the metric envelope.
 	 *
 	 * @var list<string>
@@ -174,21 +181,24 @@ final class SentryBackend implements Backend {
 	 * @param MonitoringConfig         $config   Active configuration.
 	 * @param Redactor                 $redactor Redactor applied to every payload.
 	 * @param HttpClientInterface|null $http     HTTP client; WpHttpClient by default.
+	 * @param SendBudget|null          $budget   Shutdown send budget; a new one by default.
 	 * @throws InvalidArgumentException When the configuration has no DSN.
 	 */
 	public function __construct(
 		private readonly MonitoringConfig $config,
 		private readonly Redactor $redactor,
-		?HttpClientInterface $http = null
+		?HttpClientInterface $http = null,
+		?SendBudget $budget = null
 	) {
 		if ( null === $config->dsn ) {
 			throw new InvalidArgumentException( 'Monitoring needs a DSN.' );
 		}
 
+		$this->budget   = $budget ?? new SendBudget();
 		$this->active   = $redactor;
 		$this->metrics  = new MetricBuffer();
 		$this->deferred = new DeferredTransactions();
-		$client         = ( new ClientBuilder( new Options( $this->options( $config->dsn, $http ?? new WpHttpClient() ) ) ) )->getClient();
+		$client         = ( new ClientBuilder( new Options( $this->options( $config->dsn, $http ?? new WpHttpClient( null, $this->budget ) ) ) ) )->getClient();
 		$this->hub      = new Hub( $client );
 		$site           = $config->site;
 
@@ -484,11 +494,13 @@ final class SentryBackend implements Backend {
 	}
 
 	/**
-	 * Starts the time budget of the shutdown flush; wired in a later task.
+	 * Starts the time budget of the shutdown flush.
 	 *
 	 * @param float $seconds Budget in seconds.
 	 */
-	public function begin_send_budget( float $seconds ): void {}
+	public function begin_send_budget( float $seconds ): void {
+		$this->budget->begin( $seconds );
+	}
 
 	/**
 	 * Sends one held transaction while it is the hub's current span, so its envelope keeps its own
