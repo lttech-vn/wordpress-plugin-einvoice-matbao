@@ -2,15 +2,15 @@
 
 Blocked by: none
 
-- [ ] 1.1 Thêm `ORDER_CHANGED_AFTER_ISSUE` và `DRAFT_UPDATE_FAILED` vào `src/Invoice/InvoiceErrorCode.php` (kind `order` và `matbao`, label, hint tiếng Việt, `needs_attention()` true) và đưa cả hai vào `is_post_draft_warning()` để `InvoiceRecord` coi là cảnh báo giữ `draft_created`; cập nhật `tests/integration/InvoiceErrorCodeTest.php`.
-- [ ] 1.2 Thêm `Settings::auto_update_draft()` và `save_auto_update_draft()` (khóa `auto_update_draft`, `'1'`/`'0'`, mặc định tắt) trong `src/Settings.php`.
-- [ ] 1.3 Thêm route `POST /settings/draft-update` trong `src/Admin/SettingsController.php` và thẻ công tắc kèm cảnh báo mất chỉnh sửa tay trong `render_invoicing_panel()` của `src/Admin/SettingsPage.php`; test mới trong `tests/integration/SettingsInvoicingRestTest.php` (mặc định tắt, bật, tắt lại, người không phải admin bị từ chối).
+- [x] 1.1 Thêm `ORDER_CHANGED_AFTER_ISSUE` và `DRAFT_UPDATE_FAILED` vào `src/Invoice/InvoiceErrorCode.php` (kind `order` và `matbao`, label, hint tiếng Việt, `needs_attention()` true) và đưa cả hai vào `is_post_draft_warning()` để `InvoiceRecord` coi là cảnh báo giữ `draft_created`; cập nhật `tests/integration/InvoiceErrorCodeTest.php`.
+- [x] 1.2 Thêm `Settings::auto_update_draft()` và `save_auto_update_draft()` (khóa `auto_update_draft`, `'1'`/`'0'`, mặc định tắt) trong `src/Settings.php`.
+- [x] 1.3 Thêm route `POST /settings/draft-update` trong `src/Admin/SettingsController.php` và thẻ công tắc kèm cảnh báo mất chỉnh sửa tay trong `render_invoicing_panel()` của `src/Admin/SettingsPage.php`; test mới trong `tests/integration/SettingsInvoicingRestTest.php` (mặc định tắt, bật, tắt lại, người không phải admin bị từ chối).
 
 ## 2. Payload ghi đè
 
 Blocked by: none
 
-- [ ] 2.1 `DraftPayloadBuilder::build()` nhận chế độ trùng `KTraMTChieuTrung` (mặc định 1, ghi đè 2) và không bao giờ gửi `MaTraCuu`; test trong `tests/integration/DraftInvoiceWorkflowTest.php` cho cả hai chế độ.
+- [x] 2.1 `DraftPayloadBuilder::build()` nhận chế độ trùng `KTraMTChieuTrung` (mặc định 1, ghi đè 2) và không bao giờ gửi `MaTraCuu`; test trong `tests/integration/DraftInvoiceWorkflowTest.php` cho cả hai chế độ.
 
 ## 3. Dịch vụ cập nhật nháp
 

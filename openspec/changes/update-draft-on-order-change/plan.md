@@ -18,7 +18,7 @@
 | `InvoiceErrorCode::ORDER_CHANGED_AFTER_ISSUE` | new | `'order_changed_after_issue'`, kind `ORDER`, `needs_attention()` true, `is_post_draft_warning()` true | public |
 | `InvoiceErrorCode::DRAFT_UPDATE_FAILED` | new | `'draft_update_failed'`, kind `MATBAO`, `needs_attention()` true, `is_post_draft_warning()` true | public |
 | `InvoiceErrorCode::is_post_draft_warning()` | modified | thêm hai case mới vào danh sách | no |
-| `Settings::auto_update_draft()` / `save_auto_update_draft(bool)` | new | `bool` / `void`; khóa option `auto_update_draft`, `'1'`/`'0'`, mặc định `false` | no |
+| `Settings::auto_update_draft()` / `save_auto_update_draft(bool)` | new | `bool` / `void`; khóa option `auto_update_draft`, `'1'` (bật) hoặc `''` (tắt, theo `delete_data_on_uninstall`), mặc định `false` | no |
 | `DraftPayloadBuilder::build()` | modified | thêm tham số cuối `int $duplicate_mode = self::DUPLICATE_SKIP`; `DUPLICATE_SKIP = 1`, `DUPLICATE_OVERWRITE = 2` → `KTraMTChieuTrung` | no |
 | `DraftUpdater` | new | `final class DraftUpdater { public function update( InvoiceRecord $invoice ): DraftUpdateResult; public static function run( int $order_id ): void; public const ACTION = 'einvoice_matbao_update_draft'; }` — chỉ điều phối | no |
 | `DraftUpdateLookup` | new | `final class DraftUpdateLookup { public function find_single_draft( MatbaoClient $client, InvoiceRecord $invoice ): DraftLookupResult }` trả `FOUND`/`NOT_DRAFT`/`AMBIGUOUS`/`MISSING` | no |
