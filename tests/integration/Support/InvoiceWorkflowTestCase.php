@@ -9,6 +9,7 @@ namespace LTTech\EinvoiceMatbao\Tests\Integration\Support;
 
 use ActionScheduler;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
+use LTTech\EinvoiceMatbao\Invoice\DraftUpdater;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\TaxRateMap;
@@ -399,6 +400,38 @@ abstract class InvoiceWorkflowTestCase extends SettingsRestTestCase {
 		);
 
 		return array_values( array_map( 'intval', $ids ) );
+	}
+
+	/**
+	 * Pending draft update action IDs.
+	 *
+	 * @return list<int>
+	 */
+	protected function queued_update_action_ids(): array {
+		$ids = as_get_scheduled_actions(
+			array(
+				'hook'     => DraftUpdater::ACTION,
+				'status'   => \ActionScheduler_Store::STATUS_PENDING,
+				'per_page' => -1,
+			),
+			'ids'
+		);
+
+		return array_values( array_map( 'intval', $ids ) );
+	}
+
+	/**
+	 * Runs every pending draft update action through the Action Scheduler queue runner.
+	 *
+	 * @return int Number of actions run.
+	 */
+	protected function run_queued_update_actions(): int {
+		$ids = $this->queued_update_action_ids();
+		foreach ( $ids as $id ) {
+			ActionScheduler::runner()->process_action( $id, 'einv-test' );
+		}
+
+		return count( $ids );
 	}
 
 	/**

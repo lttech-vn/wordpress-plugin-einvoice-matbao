@@ -17,9 +17,13 @@ use WC_Order;
 /**
  * Compares an order with the state remembered when its invoice was sent (OrderState).
  *
- * After the draft exists a significant change (lines, totals, tax, fees, buyer, refund) only
- * records a warning, fires the needs-attention hook once and adds a note without personal data:
- * the draft is never updated, cancelled or created again; an accountant handles it by hand.
+ * After the draft exists a significant change (lines, totals, tax, fees, buyer, refund) is handled
+ * in one of two ways. With the automatic update switched on, a change of amounts or buyer without
+ * a refund queues one DraftUpdater action and records nothing: the updater remembers the state and
+ * reports its own outcome, so a failed update is not retried by saving again. Otherwise (switch off,
+ * any refund, or the queue refusing the action) it records a warning, fires the needs-attention hook
+ * once and adds a note without personal data; the draft is never cancelled or created again, and an
+ * accountant handles it by hand.
  * Before the draft exists and while no earlier attempt may have reached Mat Bao, an
  * administrator's buyer edit captures the snapshot again (validated first). Once an attempt may
  * have reached Mat Bao the run can adopt a draft that carries the old buyer, so the snapshot is
@@ -169,6 +173,10 @@ final class OrderChangeWatcher {
 	 */
 	private static function warn( InvoiceRepository $repository, InvoiceRecord $invoice, WC_Order $order, string $current ): void {
 		$differences = OrderState::differences( $invoice->order_state, $current );
+		if ( ! $differences['refunded'] && ( $differences['amounts'] || $differences['buyer'] ) && ( new Settings() )->auto_update_draft() && self::queue_update( $invoice->order_id ) ) {
+			return;
+		}
+
 		if ( $differences['refunded'] ) {
 			$code   = InvoiceErrorCode::ORDER_REFUNDED_AFTER_DRAFT;
 			$reason = __( 'Đơn hàng đã hoàn tiền sau khi có hóa đơn nháp. Hóa đơn nháp không tự thay đổi hay bị hủy; kế toán xử lý trên Mắt Bão.', 'einvoice-matbao' );
@@ -192,6 +200,22 @@ final class OrderChangeWatcher {
 		if ( null !== $updated ) {
 			self::notify( $updated, $code );
 		}
+	}
+
+	/**
+	 * Queues one draft update of an order. A pending action counts as queued, because the unique
+	 * flag makes Action Scheduler refuse a second one.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return bool Whether an update is now queued.
+	 */
+	private static function queue_update( int $order_id ): bool {
+		$args = array( $order_id );
+		if ( 0 !== as_enqueue_async_action( DraftUpdater::ACTION, $args, DraftInvoiceWorkflow::GROUP, true ) ) {
+			return true;
+		}
+
+		return as_has_scheduled_action( DraftUpdater::ACTION, $args, DraftInvoiceWorkflow::GROUP );
 	}
 
 	/**
