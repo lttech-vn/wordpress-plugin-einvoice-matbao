@@ -31,9 +31,9 @@ Blocked by: 1, 3
 
 Blocked by: 3
 
-- [ ] 5.1 Thêm route `POST /invoices/{id}/update-draft` trong `src/Admin/InvoiceController.php` (cần `confirm=1`, 409 khi không phải `draft_created` hoặc đơn đã hoàn tiền, 409 khi thua đua, lỗi rõ ràng khi không còn là nháp).
-- [ ] 5.2 `InvoicePage::render_detail()` hiện nút "Cập nhật nháp" kèm `hx-confirm` nêu ghi đè và mất chỉnh sửa tay, ẩn khi Mắt Bão đã ghi nhận trạng thái khác Nháp hoặc đơn đã hoàn tiền; thêm nhãn outcome `updated` và `update_failed` trong `outcome_label()`.
-- [ ] 5.3 Test trong `tests/integration/InvoiceAdminActionsRestTest.php` và test render chi tiết cho từng scenario của `admin-invoice-management` đã thêm.
+- [x] 5.1 Thêm route `POST /invoices/{id}/update-draft` trong `src/Admin/InvoiceController.php` (cần `confirm=1`, 409 khi không phải `draft_created` hoặc đơn đã hoàn tiền, 409 khi thua đua, lỗi rõ ràng khi không còn là nháp).
+- [x] 5.2 `InvoicePage::render_detail()` hiện nút "Cập nhật nháp" kèm `hx-confirm` nêu ghi đè và mất chỉnh sửa tay, ẩn khi Mắt Bão đã ghi nhận trạng thái khác Nháp hoặc đơn đã hoàn tiền; thêm nhãn outcome `updated` và `update_failed` trong `outcome_label()`.
+- [x] 5.3 Test trong `tests/integration/InvoiceAdminActionsRestTest.php` và test render chi tiết cho từng scenario của `admin-invoice-management` đã thêm.
 
 ## 6. Tài liệu và e2e
 
