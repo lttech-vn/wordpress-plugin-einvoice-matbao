@@ -15,6 +15,7 @@ use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\OrderChangeWatcher;
 use LTTech\EinvoiceMatbao\Invoice\OrderState;
+use LTTech\EinvoiceMatbao\Settings;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use WC_Order;
 
@@ -127,6 +128,204 @@ final class PostDraftOrderChangeTest extends InvoiceWorkflowTestCase {
 		$notes = implode( ' ', array_map( static fn( $note ): string => $note->content, wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) ) );
 		$this->assertStringContainsString( 'không tự cập nhật', $notes );
 		$this->assertStringNotContainsString( 'buyer@example.invalid', $notes );
+	}
+
+	private function switch_auto_update_on(): void {
+		( new Settings() )->save_auto_update_draft( true );
+	}
+
+	private function change_phone( WC_Order $order, string $phone ): WC_Order {
+		$order = $this->fresh( $order );
+		$order->set_billing_phone( $phone );
+		$order->save();
+
+		return $order;
+	}
+
+	private function order_notes_text( WC_Order $order ): string {
+		return implode( ' ', array_map( static fn( $note ): string => $note->content, wc_get_order_notes( array( 'order_id' => $order->get_id() ) ) ) );
+	}
+
+	public function test_switch_off_note_says_no_auto_update(): void {
+		$order = $this->drafted_order();
+
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( array(), $this->queued_update_action_ids() );
+		$this->assertStringContainsString( 'không tự cập nhật', $this->order_notes_text( $order ) );
+	}
+
+	public function test_switch_on_queues_update_instead_of_warning(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+
+		$this->assertCount( 1, $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+		$this->assertSame( '', $this->invoice_of( $order )?->error_code );
+		$this->assertStringNotContainsString( 'không tự cập nhật', $this->order_notes_text( $order ) );
+	}
+
+	public function test_switch_on_amounts_change_queues_update_instead_of_warning(): void {
+		$this->switch_auto_update_on();
+		$order  = $this->fresh( $this->drafted_order() );
+		$before = $this->invoice_of( $order )?->order_state;
+
+		$order->add_product( $this->create_product( 'B', '50000' ), 1 );
+		$order->calculate_totals();
+		$order->save();
+		OrderChangeWatcher::flush();
+
+		$this->assertCount( 1, $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+		$this->assertSame( '', $this->invoice_of( $order )?->error_code );
+		$this->assertSame( $before, $this->invoice_of( $order )?->order_state, 'The updater remembers the state after it ran.' );
+	}
+
+	public function test_switch_on_several_saves_queue_one_action(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+
+		$order = $this->change_phone( $order, '0900000002' );
+		$order->save();
+		OrderChangeWatcher::flush();
+		$order->set_billing_phone( '0900000003' );
+		$order->save();
+		OrderChangeWatcher::flush();
+
+		$this->assertCount( 1, $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+	}
+
+	public function test_switch_on_refund_still_warns(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+
+		wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => '10000',
+			)
+		);
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( array( 'order_refunded_after_draft' ), $this->attention->codes );
+		$this->assertSame( array(), $this->queued_update_action_ids() );
+		$this->assertStringContainsString( 'không tự cập nhật', $this->order_notes_text( $order ) );
+	}
+
+	public function test_switch_on_insignificant_save_queues_nothing(): void {
+		$this->switch_auto_update_on();
+		$order = $this->fresh( $this->drafted_order() );
+
+		$order->set_customer_note( 'Giao giờ hành chính' );
+		$order->save();
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( array(), $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+	}
+
+	public function test_switch_on_queue_failure_falls_back_to_warning(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+		add_filter( 'pre_as_enqueue_async_action', static fn(): int => 0 );
+
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( array( 'order_buyer_changed' ), $this->attention->codes );
+		$this->assertSame( array(), $this->queued_update_action_ids() );
+		$this->assertSame( 'order_buyer_changed', $this->invoice_of( $order )?->error_code );
+	}
+
+	public function test_switch_on_failed_update_is_not_requeued_without_new_change(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+		$order = $this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+		$this->fake_lookup_found();
+		$this->fake_create_invoice_timeout();
+		$this->assertSame( 1, $this->run_queued_update_actions() );
+		$this->assertSame( 'draft_update_failed', $this->invoice_of( $order )?->error_code );
+		$this->attention->codes = array();
+
+		$order->save();
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( array(), $this->queued_update_action_ids(), 'Saving again without a change does not retry.' );
+		$this->assertSame( array(), $this->attention->codes );
+
+		$this->change_phone( $order, '0900000003' );
+		OrderChangeWatcher::flush();
+
+		$this->assertCount( 1, $this->queued_update_action_ids(), 'A new change queues again.' );
+	}
+
+	public function test_switch_on_buyer_edit_during_create_queues_update(): void {
+		$this->switch_auto_update_on();
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok();
+		$order = $this->individual_order();
+		$order->update_status( 'completed' );
+
+		$this->login_as( 'customer' );
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+		$this->run_queued_draft_actions();
+		OrderChangeWatcher::flush();
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( '0900000001', $this->sent_invoices()[0]['NMua_SDThoai'], 'Created with the old buyer.' );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$this->assertCount( 1, $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+	}
+
+	public function test_switch_on_earlier_attempt_queues_update(): void {
+		$this->switch_auto_update_on();
+		$this->configure_matbao();
+		$this->fake_create_invoice_timeout();
+		$order = $this->individual_order();
+		$order->update_status( 'completed' );
+		$this->run_queued_draft_actions();
+
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+		$this->assertSame( '0900000001', ( new BuyerSnapshotter() )->load( $this->fresh( $order ) )?->fields['NMua_SDThoai'] );
+
+		$this->fake_lookup_found();
+		$this->run_queued_draft_actions();
+		OrderChangeWatcher::flush();
+
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$this->assertCount( 1, $this->queued_update_action_ids() );
+		$this->assertSame( array(), $this->attention->codes );
+		$this->assertSame( '0900000001', ( new BuyerSnapshotter() )->load( $this->fresh( $order ) )?->fields['NMua_SDThoai'] );
+	}
+
+	public function test_switch_on_change_is_sent_by_the_queued_update(): void {
+		$this->switch_auto_update_on();
+		$order = $this->drafted_order();
+
+		$this->change_phone( $order, '0900000002' );
+		OrderChangeWatcher::flush();
+		$this->fake_lookup_found( 'ZmFrZS1pbnZvaWNlLWlk' );
+		$this->fake_create_invoice_ok();
+		$this->assertSame( 1, $this->run_queued_update_actions() );
+
+		$sent = $this->sent_invoices();
+		$this->assertCount( 2, $sent, 'Create, then one overwrite.' );
+		$this->assertSame( 2, $sent[1]['KTraMTChieuTrung'] );
+		$this->assertSame( '0900000002', $sent[1]['NMua_SDThoai'] );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$this->assertSame( array(), $this->attention->codes );
+		$this->assertStringContainsString( 'cập nhật đè', $this->order_notes_text( $order ) );
+		OrderChangeWatcher::flush();
+		$this->assertSame( array(), $this->queued_update_action_ids(), 'The update remembered the new state.' );
 	}
 
 	public function test_saving_without_a_significant_change_does_not_alert(): void {

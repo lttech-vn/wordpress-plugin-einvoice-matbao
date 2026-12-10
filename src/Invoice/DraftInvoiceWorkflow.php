@@ -83,6 +83,7 @@ final class DraftInvoiceWorkflow {
 		add_action( 'woocommerce_order_status_completed', array( self::class, 'on_order_completed' ), 10, 2 );
 		add_action( self::ACTION, array( self::class, 'run' ) );
 		add_action( self::RECOVERY_ACTION, array( self::class, 'sweep' ) );
+		add_action( DraftUpdater::ACTION, array( DraftUpdater::class, 'run' ) );
 		add_action( 'action_scheduler_init', array( self::class, 'schedule_recovery' ) );
 	}
 

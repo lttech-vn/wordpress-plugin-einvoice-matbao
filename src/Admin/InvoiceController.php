@@ -10,6 +10,8 @@ namespace LTTech\EinvoiceMatbao\Admin;
 use LTTech\EinvoiceMatbao\Buyer\BuyerSnapshotter;
 use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
+use LTTech\EinvoiceMatbao\Invoice\DraftUpdater;
+use LTTech\EinvoiceMatbao\Invoice\DraftUpdateResult;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
@@ -57,11 +59,12 @@ final class InvoiceController {
 	 */
 	public static function register_routes(): void {
 		$routes = array(
-			'/dashboard'                   => array( WP_REST_Server::READABLE, 'dashboard' ),
-			'/invoices'                    => array( WP_REST_Server::READABLE, 'list_invoices' ),
-			'/invoices/(?P<id>\d+)'        => array( WP_REST_Server::READABLE, 'show_invoice' ),
-			'/invoices/(?P<id>\d+)/check'  => array( WP_REST_Server::CREATABLE, 'check_status' ),
-			'/invoices/(?P<id>\d+)/resend' => array( WP_REST_Server::CREATABLE, 'resend' ),
+			'/dashboard'                         => array( WP_REST_Server::READABLE, 'dashboard' ),
+			'/invoices'                          => array( WP_REST_Server::READABLE, 'list_invoices' ),
+			'/invoices/(?P<id>\d+)'              => array( WP_REST_Server::READABLE, 'show_invoice' ),
+			'/invoices/(?P<id>\d+)/check'        => array( WP_REST_Server::CREATABLE, 'check_status' ),
+			'/invoices/(?P<id>\d+)/resend'       => array( WP_REST_Server::CREATABLE, 'resend' ),
+			'/invoices/(?P<id>\d+)/update-draft' => array( WP_REST_Server::CREATABLE, 'update_draft' ),
 		);
 
 		foreach ( $routes as $route => list( $methods, $handler ) ) {
@@ -227,6 +230,55 @@ final class InvoiceController {
 		}
 
 		return Fragment::success( __( 'Đã xếp hóa đơn vào hàng đợi gửi lại. Hệ thống tra cứu theo mã tham chiếu trước khi tạo, nên không tạo trùng.', 'einvoice-matbao' ) );
+	}
+
+	/**
+	 * Overwrites the created draft on Mat Bao with the order as it is now, after the admin confirmed
+	 * it replaces the whole draft. DraftUpdater decides whether the draft may be overwritten.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function update_draft( WP_REST_Request $request ): WP_REST_Response {
+		$repository = new InvoiceRepository();
+		$invoice    = $repository->find( (int) $request['id'] );
+		if ( null === $invoice ) {
+			return self::not_found();
+		}
+		if ( InvoiceStatus::DRAFT_CREATED !== $invoice->status ) {
+			return Fragment::error( __( 'Chỉ cập nhật được hóa đơn đã tạo nháp.', 'einvoice-matbao' ), 409 );
+		}
+		if ( '1' !== self::text( $request, 'confirm' ) ) {
+			return Fragment::error( __( 'Cần xác nhận trước khi cập nhật nháp.', 'einvoice-matbao' ) );
+		}
+
+		try {
+			$result = ( new DraftUpdater() )->update( $invoice );
+		} catch ( \Throwable $failure ) {
+			AdminFailure::report( $failure, 'invoices.update_draft', $invoice->order_id );
+			return Fragment::error( __( 'Không cập nhật được hóa đơn nháp.', 'einvoice-matbao' ), 500 );
+		}
+
+		return match ( $result ) {
+			DraftUpdateResult::UPDATED      => Fragment::success( __( 'Đã cập nhật đè hóa đơn nháp bằng thông tin hiện tại của đơn hàng. Mọi chỉnh sửa tay trên nháp ở Mắt Bão đã bị thay thế.', 'einvoice-matbao' ) ),
+			DraftUpdateResult::BUSY         => Fragment::error( __( 'Hóa đơn vừa được xử lý ở nơi khác; tải lại để xem trạng thái mới.', 'einvoice-matbao' ), 409 ),
+			DraftUpdateResult::WRONG_STATUS => Fragment::error( __( 'Hóa đơn ở trạng thái này không cập nhật nháp được; tải lại để xem trạng thái mới.', 'einvoice-matbao' ), 409 ),
+			DraftUpdateResult::REFUNDED     => Fragment::error( __( 'Đơn đã hoàn tiền nên không cập nhật nháp.', 'einvoice-matbao' ), 409 ),
+			DraftUpdateResult::ISSUED       => Fragment::error( __( 'Hóa đơn trên Mắt Bão không còn là nháp nên hệ thống không cập nhật. Hãy xử lý trực tiếp trên Mắt Bão.', 'einvoice-matbao' ), 409 ),
+			DraftUpdateResult::FAILED       => $this->update_failure( $repository, $invoice ),
+		};
+	}
+
+	/**
+	 * Error fragment carrying the reason a failed update stored on the invoice.
+	 *
+	 * @param InvoiceRepository $repository Storage.
+	 * @param InvoiceRecord     $invoice    Invoice that was being updated.
+	 */
+	private function update_failure( InvoiceRepository $repository, InvoiceRecord $invoice ): WP_REST_Response {
+		$current = $repository->find( $invoice->id );
+		$reason  = null === $current ? '' : Redactor::redact( $current->status_reason );
+
+		return Fragment::error( __( 'Không cập nhật được hóa đơn nháp; nháp trên Mắt Bão có thể chưa đổi.', 'einvoice-matbao' ), 422, $reason );
 	}
 
 	/**

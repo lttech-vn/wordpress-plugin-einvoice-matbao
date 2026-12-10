@@ -8,6 +8,10 @@
  * non-atomic duplicate check of the demo. State lives in one JSON file guarded by flock (the server may use
  * several workers). Synthetic data only; never ships in the plugin zip.
  *
+ * create-invoice duplicates follow docs/research/demo-overwrite-draft.md: with the reference already stored,
+ * `KTraMTChieuTrung` 1 answers 305; 2 without `MaTraCuu` overwrites a draft in place (same `maSoHDon` and `maTraCuu`,
+ * answered like a create) and refuses an invoice that is no longer a draft (305); 2 with `MaTraCuu` answers 304.
+ *
  * Control (JSON in, JSON out):
  *   POST /__control/reset                 back to defaults, empty log
  *   POST /__control/config   {login_fail?: bool, templates?: list|null, lookup_total?: bool}
@@ -321,6 +325,26 @@ switch ( $endpoint ) {
 				return false;
 			}
 		);
+		$duplicate_mode = (int) ( $invoice['KTraMTChieuTrung'] ?? 0 );
+		$has_lookup     = '' !== (string) ( $invoice['MaTraCuu'] ?? '' );
+		$item_failure   = static function ( int $code, string $message ) use ( $reference ): never {
+			einv_fake_json(
+				200,
+				einv_fake_envelope(
+					false,
+					201,
+					'Tạo hóa đơn không thành công',
+					array(
+						array(
+							'success'   => false,
+							'errorCode' => $code,
+							'message'   => $message,
+							'data'      => array( 'mtChieu' => $reference ),
+						),
+					)
+				)
+			);
+		};
 
 		// A scripted `store` keeps the draft whatever the answer is: the request reached Mat Bao, the reply was lost.
 		if ( $step && ! empty( $step['store'] ) ) {
@@ -339,23 +363,51 @@ switch ( $endpoint ) {
 			einv_fake_json( 200, einv_fake_envelope( false, 201, 'Tạo hóa đơn không thành công', array( array_merge( array( 'success' => false ), $item ) ) ) );
 		}
 
-		if ( $exists && ! empty( $invoice['KTraMTChieuTrung'] ) ) {
-			einv_fake_json(
-				200,
-				einv_fake_envelope(
-					false,
-					201,
-					'Tạo hóa đơn không thành công',
+		if ( $exists && 2 === $duplicate_mode && $has_lookup ) {
+			$item_failure( 304, 'Trùng mã tra cứu' );
+		}
+
+		if ( $exists && 2 === $duplicate_mode ) {
+			// Overwrite: replaces the stored draft in place, only while it is still a draft.
+			$record = einv_fake_with_state(
+				static function ( array &$s ) use ( $invoice, $reference, $form, $series ): ?array {
+					foreach ( $s['invoices'] as $key => $stored ) {
+						if ( $stored['mtChieu'] !== $reference || $stored['khmshDon'] !== $form || $stored['khhDon'] !== $series ) {
+							continue;
+						}
+						if ( 1 !== (int) $stored['maTThaiHDon'] ) {
+							return null;
+						}
+						$stored['nLap']     = (string) ( $invoice['NLap'] ?? $stored['nLap'] );
+						$stored['tgTTTBSo'] = $invoice['TgTTTBSo'] ?? null;
+						$stored['nMua_Ten'] = $invoice['NMua_Ten'] ?? null;
+						foreach ( array( 'NMua_MST', 'NMua_DChi', 'NMua_Email', 'NMua_SDT', 'NMua_CCCDan' ) as $field ) {
+							$stored[ lcfirst( $field ) ] = $invoice[ $field ] ?? null;
+						}
+						$s['invoices'][ $key ] = $stored;
+
+						return $stored;
+					}
+					return null;
+				}
+			);
+			if ( null === $record ) {
+				$item_failure( 305, 'Hóa đơn không còn là nháp' );
+			}
+			einv_fake_ok(
+				array(
 					array(
-						array(
-							'success'   => false,
-							'errorCode' => 305,
-							'message'   => 'Trùng mã tham chiếu',
-							'data'      => array( 'mtChieu' => $reference ),
-						),
-					)
+						'errorCode' => 200,
+						'message'   => 'Thành công',
+						'data'      => $record,
+						'success'   => true,
+					),
 				)
 			);
+		}
+
+		if ( $exists && ! empty( $invoice['KTraMTChieuTrung'] ) ) {
+			$item_failure( 305, 'Trùng mã tham chiếu' );
 		}
 
 		$record = $store();

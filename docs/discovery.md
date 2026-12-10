@@ -18,7 +18,7 @@ Ghi nhận quyết định người dùng trong phiên khảo sát trước khi 
 - Trang chi tiết đơn hiển thị trạng thái, mã hóa đơn, lỗi, nút gửi lại; danh sách đơn có bộ lọc lỗi.
 - Khách đã đăng nhập xem trạng thái hóa đơn trong My Account; chỉ hóa đơn đã cấp mã, không xóa bỏ hay bị thay thế, mới tải được PDF; nháp không bao giờ hiện.
 - Đơn 0 đồng chuyển admin kiểm tra, không tự tạo nháp.
-- Sửa tiền hoặc thông tin người mua sau khi có nháp: cảnh báo, kế toán xử lý tay; không tự cập nhật/tạo lại.
+- Sửa tiền hoặc thông tin người mua sau khi có nháp: mặc định chỉ cảnh báo, kế toán xử lý tay. Công tắc "Tự động cập nhật nháp khi đơn đổi" (mặc định tắt) và nút "Cập nhật nháp" ghi đè nháp bằng dữ liệu hiện tại của đơn, chỉ khi Mắt Bão xác nhận còn là nháp (mất chỉnh sửa tay trên nháp). Hóa đơn đã phát hành thì cấm, báo `order_changed_after_issue`; hoàn tiền vẫn chỉ cảnh báo; không tự tạo lại nháp.
 - Trước khi background job gửi, đơn rời completed hoặc bị hủy/refund: dừng và báo admin.
 - Cảnh báo vận hành qua admin và Lark; không chọn email. Lark dùng custom bot webhook gửi vào group chỉ định.
 - Webhook URL/secret là credential: không yêu cầu gửi trong chat, không ghi vào tài liệu hoặc log. Nội dung cảnh báo mặc định chỉ gồm mã đơn, loại cảnh báo và link admin; không chứa thông tin cá nhân người mua.
@@ -70,7 +70,7 @@ Các yêu cầu sau bổ sung hoặc điều chỉnh chính sách dữ liệu đ
 ## Quyết định còn mở
 
 - Xử lý đơn 0 đồng, dòng không chịu thuế, phí và coupon; đơn vị tính dịch vụ và quy tắc làm tròn.
-- Sửa đơn sau khi đã tạo nháp; nháp bị xóa hoặc phát hành trực tiếp trên Mắt Bão.
+- Nháp bị xóa hoặc phát hành trực tiếp trên Mắt Bão (sửa đơn sau nháp đã chốt: xem mục luồng ở trên; ghi đè nháp đã kiểm chứng ở [demo-overwrite-draft](research/demo-overwrite-draft.md)).
 - Lịch retry, điều kiện dừng và cách cảnh báo kế toán/admin.
 - Dữ liệu cá nhân/doanh nghiệp bắt buộc, checkout classic/Blocks, HPOS.
 - Chọn mẫu/ký hiệu hóa đơn, đổi năm, ngày lập khi retry qua ngày.

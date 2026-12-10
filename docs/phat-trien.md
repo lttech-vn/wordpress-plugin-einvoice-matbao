@@ -98,7 +98,7 @@ Khi đơn chuyển sang `completed` (chỉ lúc plugin đang bật; đơn cũ kh
 
 1. Giữ chỗ một dòng trong `{prefix}einvoice_matbao_invoice` (`UNIQUE(order_id)`, `MTChieu` cố định = prefix + `WC` + order ID).
 2. Xếp một action Action Scheduler `einvoice_matbao_create_draft` (group `einvoice-matbao`).
-3. Action claim dòng (`pending -> sending`) và gọi `create-invoice` với `LoaiHDon=0` (nháp) và `KTraMTChieuTrung=1`. Mỗi lần gọi được ghi vào `{prefix}einvoice_matbao_attempt`.
+3. Action claim dòng (`pending -> sending`) và gọi `create-invoice` với `LoaiHDon=0` (nháp) và `KTraMTChieuTrung=1` (chế độ ghi đè `=2` chỉ dùng khi cập nhật nháp, xem [Thay đổi đơn sau khi có nháp](#thay-đổi-đơn-sau-khi-có-nháp)). Mỗi lần gọi được ghi vào `{prefix}einvoice_matbao_attempt`.
 
 Trạng thái, `MTChieu`, mã hóa đơn Mắt Bão và lỗi hiện trong hộp **Hóa đơn Mắt Bão** ở màn hình đơn (HPOS và legacy). Lý do tách bảng invoice/attempt và order meta: ADR [0002](adr/0002-invoice-tables-and-order-meta-split.md).
 
@@ -155,7 +155,22 @@ Mọi lý do không tạo được nháp được lưu trên dòng invoice dư�
 ### Thay đổi đơn sau khi có nháp
 
 - `OrderChangeWatcher` so đơn với `order_state` (digest có khóa của số tiền, người mua (tên, công ty, email, SĐT, địa chỉ thanh toán gồm dòng 1, dòng 2, thành phố, tỉnh/bang, quốc gia, và yêu cầu hóa đơn) và tổng hoàn tiền, schema v5; không có dữ liệu cá nhân đọc được) một lần mỗi request ở `shutdown`.
-- Sau `draft_created`, thay đổi chỉ đặt `order_amounts_changed`, `order_buyer_changed` hoặc `order_refunded_after_draft` (kind `order`, status không đổi), thêm ghi chú không có dữ liệu cá nhân và fire `einvoice_matbao_invoice_needs_attention` một lần mỗi thay đổi. Nháp không bao giờ được cập nhật, hủy hay tạo lại; kế toán sửa tay. Cảnh báo ở lại trên dòng đến thay đổi tiếp theo hoặc lần restart.
+- Sau `draft_created`, khi công tắc tự cập nhật tắt (mặc định), thay đổi chỉ đặt `order_amounts_changed`, `order_buyer_changed` hoặc `order_refunded_after_draft` (kind `order`, status không đổi), thêm ghi chú không có dữ liệu cá nhân và fire `einvoice_matbao_invoice_needs_attention` một lần mỗi thay đổi. Nháp không bao giờ bị hủy hay tạo lại; kế toán sửa tay hoặc dùng nút "Cập nhật nháp". Cảnh báo ở lại trên dòng đến thay đổi tiếp theo hoặc lần restart.
+- Khi công tắc bật (`auto_update_draft`, lưu qua `POST /settings/draft-update`) và đổi `amounts` hoặc `buyer` mà không hoàn tiền, watcher không ghi cảnh báo mà xếp một action Action Scheduler `einvoice_matbao_update_draft` cho đơn (gộp các lần lưu; không gọi HTTP ở `shutdown`; không xếp được thì quay về cảnh báo). Hoàn tiền luôn chỉ cảnh báo.
+
+#### Cập nhật nháp
+
+Nút "Cập nhật nháp" (`POST /invoices/{id}/update-draft`, cần `confirm=1`) và action nền cùng gọi `DraftUpdater::update()`. Cách làm đã kiểm chứng trên demo ([demo-overwrite-draft](research/demo-overwrite-draft.md)): gửi lại `create-invoice` cùng `MTChieu` với `KTraMTChieuTrung=2` và **không gửi `MaTraCuu`** (kèm `MaTraCuu` thì nhận 304 và không ghi đè). Ghi đè thay toàn bộ nháp, nên mọi chỉnh sửa tay của kế toán trên nháp sẽ mất; `maSoHDon` giữ nguyên.
+
+- `DraftUpdater` điều phối; `DraftUpdateLookup` tra cứu theo `MTChieu` ngay trước khi ghi đè, chỉ tiếp tục khi đúng một dòng cùng `MTChieu` và còn là Nháp; `DraftUpdateRecorder` ghi attempt, trạng thái, ghi chú đơn và hook.
+- Mẫu, ký hiệu và `NLap` lấy từ hàng đã lưu, không theo mẫu mặc định hiện tại. Snapshot người mua chụp lại từ đơn hiện tại **trước** khi gọi; không hợp lệ thì không gửi, giữ snapshot cũ.
+- Khóa theo hóa đơn: một dòng trong bảng options tạo bằng `INSERT IGNORE` (atomic), khóa quá 5 phút bị coi là bỏ dở và được lấy lại (đóng các attempt đang mở thành `abandoned`); mỗi lần giữ khóa có owner token riêng. Request thua khóa nhận `BUSY` (409).
+- Thành công: attempt `updated`, ghi chú đơn, `do_action( 'einvoice_matbao_draft_updated', InvoiceRecord $invoice )`, xóa lỗi cũ và giữ `draft_created`. Thất bại: attempt `update_failed`. Cả hai outcome không tính vào chu kỳ retry.
+- Không còn là nháp (đã phát hành, nhiều dòng, `MTChieu` khác) → không gọi create, ghi `order_changed_after_issue`. Mắt Bão lỗi, transport lỗi hoặc không tìm thấy nháp → `draft_update_failed`, không tự retry. Hai mã này giữ `draft_created` và ghi bằng `InvoiceRepository::record_warning()` (tăng `alert_cycle` nên cảnh báo được gửi lại đúng một lần).
+- `order_state` được ghi nhớ (compare-and-swap) sau cả thành công lẫn thất bại để lần lưu đơn sau không đổi gì thì không xếp lại action (chống vòng lặp); thay đổi xen giữa không bị nuốt.
+- Action nền chạy lại kiểm tra công tắc: action xếp lúc công tắc bật sẽ bỏ qua nếu admin đã tắt; nút thủ công không phụ thuộc công tắc. Lý do lỗi chỉ lưu câu cố định kèm mã Mắt Bão/HTTP, không lưu message tự do của Mắt Bão (có thể lặp lại dữ liệu người mua).
+- Nút chỉ hiện khi `draft_created`, Mắt Bão chưa báo trạng thái khác Nháp và đơn chưa hoàn tiền.
+- Chưa kiểm chứng trên demo: hành vi với hóa đơn đã ký/phát hành, địa chỉ người mua có bị ghi đè không.
 - Digest dùng khóa `wp_salt('auth')`. Xoay salt của site làm đổi mọi digest, nên lần lưu kế tiếp của mỗi đơn đã có nháp sẽ sinh một cảnh báo `order_amounts_changed` hoặc `order_buyer_changed` giả (không đổi gì khác). Không dùng khóa riêng: khóa suy từ `EINVOICE_MATBAO_ENCRYPTION_KEY` sẽ không có trên site thiếu hằng này, và đổi khóa nào cũng có cùng hệ quả, nên rủi ro được ghi lại thay vì xử lý. Digest bỏ qua thứ tự dòng và khoảng trắng lặp.
 - Trước khi có nháp, Administrator (`manage_options`) sửa người mua sẽ chụp lại snapshot (validate trước; sai thì giữ snapshot cũ và cảnh báo `buyer_invalid`). Sau một attempt có thể đã tới Mắt Bão, snapshot được giữ, vì việc nhận nháp có sẵn có thể mang theo người mua cũ; thay đổi được cảnh báo khi nháp tồn tại. Sửa bởi role khác không bao giờ chụp lại.
 - Thay đổi qua code bỏ qua hook CRUD của WooCommerce (SQL trực tiếp) không được phát hiện.

@@ -13,14 +13,14 @@ Agent (`agent.act`) thực hiện các luồng người dùng; mọi bước age
 | `settings.army.ts` | 28-31, 33: credential mã hóa, kiểm tra kết nối, chọn mẫu, prefix MTChieu, tên vãng lai, đơn vị tính | lưu và kiểm tra kết nối, chọn mẫu |
 | `invoices.army.ts` | 1, 3, 20-26: danh sách, bộ lọc, tìm kiếm, chi tiết (có URL riêng, nút Back), kiểm tra trạng thái Mắt Bão (đã cấp mã, lỗi ký; fake `/__control/seed`), liên kết đơn ↔ hóa đơn, gửi lại, tổng quan | mở chi tiết hóa đơn |
 | `failures.army.ts` | 4-7, 8, 10, 12, 38-40: chặn nháp, dòng phí (7), 503/mất phản hồi/305/số lần retry và khoảng chờ/hết retry | mở chi tiết hóa đơn |
-| `order-changes.army.ts` | 11, 12, 27: cảnh báo sau khi có nháp, hành vi snapshot | không (chính xác; xem trên) |
+| `order-changes.army.ts` | 11, 12, 27: cảnh báo sau khi có nháp (công tắc tắt), hành vi snapshot; công tắc tự cập nhật bật → nháp được ghi đè và có ghi chú; nút "Cập nhật nháp"; hóa đơn đã cấp mã thì không ghi đè (`order_changed_after_issue`) | không (chính xác; xem trên) |
 | `units-permissions.army.ts` | 32, 34: đơn vị tính (32), từ chối user không phải admin | sửa đơn vị tính sản phẩm |
 
 Không phủ ở đây: cảnh báo Lark, xuất/xóa dữ liệu cá nhân, uninstall và trường hợp thiếu WooCommerce (PHPUnit phủ các phần này). Đơn dùng HPOS (`setup-site.sh` ghim); màn hình đơn legacy do PHPUnit phủ.
 
 ## Mắt Bão giả
 
-`fake-matbao/router.php` là một server PHP nhỏ, do `setup-site.sh` khởi động trong container WordPress; plugin gọi tới nó qua `EINVOICE_MATBAO_BASE_URL` (đặt trong `wp-config.php`, chỉ ở chế độ fake). Test kịch bản hóa lỗi theo từng endpoint (`script("create-invoice", [{ http: 503, store: true }])`: nháp được lưu nhưng phản hồi là lỗi, tức trường hợp mất phản hồi) và đọc lại những gì Mắt Bão nhận được. Shape phản hồi theo các câu trả lời demo đã ghi, kể cả việc kiểm tra trùng không nguyên tử.
+`fake-matbao/router.php` là một server PHP nhỏ, do `setup-site.sh` khởi động trong container WordPress; plugin gọi tới nó qua `EINVOICE_MATBAO_BASE_URL` (đặt trong `wp-config.php`, chỉ ở chế độ fake). Test kịch bản hóa lỗi theo từng endpoint (`script("create-invoice", [{ http: 503, store: true }])`: nháp được lưu nhưng phản hồi là lỗi, tức trường hợp mất phản hồi) và đọc lại những gì Mắt Bão nhận được. Shape phản hồi theo các câu trả lời demo đã ghi, kể cả việc kiểm tra trùng không nguyên tử. Fake cũng mô phỏng chế độ ghi đè: `KTraMTChieuTrung=2` không kèm `MaTraCuu` thay nháp tại chỗ (giữ `maSoHDon`), từ chối nếu hóa đơn không còn là nháp; kèm `MaTraCuu` thì trả 304.
 
 `wordpress/einv-e2e-http.php` (mu-plugin) từ chối mọi host Mắt Bão trừ fake và API demo, và mở các seam `einv-e2e/v1` (tạo đơn, hoàn thành, làm retry đến hạn, đọc dòng) để dựng trạng thái nhanh.
 

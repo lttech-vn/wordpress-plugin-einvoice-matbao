@@ -7,13 +7,18 @@
 
 namespace LTTech\EinvoiceMatbao\Tests\Integration;
 
+use DateTimeImmutable;
+use LTTech\EinvoiceMatbao\Buyer\BuyerSnapshotter;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
+use LTTech\EinvoiceMatbao\Invoice\DraftPayload;
+use LTTech\EinvoiceMatbao\Invoice\DraftPayloadBuilder;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
 use LTTech\EinvoiceMatbao\Invoice\TaxRateMap;
 use LTTech\EinvoiceMatbao\Settings;
 use LTTech\EinvoiceMatbao\Tests\Integration\Support\InvoiceWorkflowTestCase;
 use WC_Coupon;
+use WC_Order;
 use WC_Order_Item_Fee;
 use WC_Order_Item_Shipping;
 use WC_Tax;
@@ -136,6 +141,40 @@ final class DraftInvoiceWorkflowTest extends InvoiceWorkflowTestCase {
 		$this->assertCount( 1, $this->queued_draft_action_ids() );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- test inspects raw storage on purpose.
 		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}einvoice_matbao_invoice WHERE order_id = %d", $order->get_id() ) ) );
+	}
+
+	/**
+	 * Builds the payload straight from the builder, with the saved template and the order's buyer.
+	 *
+	 * @param WC_Order $order          Order with stored tax lines.
+	 * @param int      $duplicate_mode Duplicate mode, default skip.
+	 */
+	private function build_payload( WC_Order $order, int $duplicate_mode = DraftPayloadBuilder::DUPLICATE_SKIP ): DraftPayload {
+		$settings = new Settings();
+		$template = $settings->default_template();
+		$this->assertNotNull( $template );
+		$snapshot = ( new BuyerSnapshotter() )->build( $order, $settings->walk_in_buyer_name() );
+
+		return ( new DraftPayloadBuilder() )->build( $order, 'WC' . $order->get_id(), $snapshot->payload_fields(), $template, new DateTimeImmutable( 'today', new \DateTimeZone( 'Asia/Ho_Chi_Minh' ) ), $duplicate_mode );
+	}
+
+	public function test_default_duplicate_mode_sends_skip_header_without_matra_cuu(): void {
+		$this->configure_matbao();
+		$order   = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+		$payload = $this->build_payload( $order );
+
+		$this->assertSame( DraftPayloadBuilder::DUPLICATE_SKIP, $payload->fields['KTraMTChieuTrung'] );
+		$this->assertSame( 1, $payload->fields['KTraMTChieuTrung'] );
+		$this->assertArrayNotHasKey( 'MaTraCuu', $payload->fields );
+	}
+
+	public function test_overwrite_duplicate_mode_sends_overwrite_header_without_matra_cuu(): void {
+		$this->configure_matbao();
+		$order   = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+		$payload = $this->build_payload( $order, DraftPayloadBuilder::DUPLICATE_OVERWRITE );
+
+		$this->assertSame( 2, $payload->fields['KTraMTChieuTrung'] );
+		$this->assertArrayNotHasKey( 'MaTraCuu', $payload->fields );
 	}
 
 	public function test_running_the_draft_action_twice_sends_once(): void {

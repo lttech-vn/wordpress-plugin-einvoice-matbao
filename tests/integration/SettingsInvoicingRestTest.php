@@ -231,4 +231,46 @@ final class SettingsInvoicingRestTest extends SettingsRestTestCase {
 		$this->assertStringContainsString( 'name="walk_in_buyer_name"', $page );
 		$this->assertStringNotContainsString( '<script>x</script>', $page );
 	}
+
+	public function test_auto_update_draft_is_off_by_default(): void {
+		$this->assertFalse( ( new Settings() )->auto_update_draft() );
+	}
+
+	public function test_draft_update_switch_is_saved_on_and_off(): void {
+		$on = $this->htmx( 'POST', '/settings/draft-update', array( 'auto_update_draft' => '1' ) );
+
+		$this->assertSame( 200, $on->get_status() );
+		$this->assertTrue( ( new Settings() )->auto_update_draft() );
+
+		$off = $this->htmx( 'POST', '/settings/draft-update', array( 'auto_update_draft' => '0' ) );
+
+		$this->assertSame( 200, $off->get_status() );
+		$this->assertFalse( ( new Settings() )->auto_update_draft() );
+	}
+
+	public function test_draft_update_switch_is_off_when_the_param_is_missing(): void {
+		( new Settings() )->save_auto_update_draft( true );
+
+		$this->htmx( 'POST', '/settings/draft-update' );
+
+		$this->assertFalse( ( new Settings() )->auto_update_draft() );
+	}
+
+	public function test_non_admin_cannot_change_the_draft_update_switch(): void {
+		$this->login_as( 'shop_manager' );
+
+		$response = $this->htmx( 'POST', '/settings/draft-update', array( 'auto_update_draft' => '1' ) );
+
+		$this->assertContains( $response->get_status(), array( 401, 403 ) );
+		$this->assertFalse( ( new Settings() )->auto_update_draft() );
+	}
+
+	public function test_invoicing_tab_shows_the_switch_with_its_warning(): void {
+		$page = \LTTech\EinvoiceMatbao\Admin\SettingsPage::render_tabs( 'invoicing' );
+
+		$this->assertStringContainsString( 'name="auto_update_draft"', $page );
+		$this->assertStringContainsString( '/settings/draft-update', $page );
+		$this->assertStringContainsString( 'mất mọi chỉnh sửa tay trên Mắt Bão', $page );
+		$this->assertStringNotContainsString( 'checked', substr( $page, (int) strpos( $page, 'name="auto_update_draft"' ), 80 ) );
+	}
 }

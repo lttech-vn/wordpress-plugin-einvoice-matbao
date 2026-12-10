@@ -69,6 +69,18 @@ enum InvoiceErrorCode: string {
 	/** The order was refunded after the draft was created. Warning only. */
 	case ORDER_REFUNDED_AFTER_DRAFT = 'order_refunded_after_draft';
 
+	/**
+	 * The order changed after its invoice stopped being a draft (issued or in another state), so the
+	 * draft cannot be overwritten. Warning only; the admin fixes it on Mat Bao.
+	 */
+	case ORDER_CHANGED_AFTER_ISSUE = 'order_changed_after_issue';
+
+	/**
+	 * Overwriting the draft after an order change failed (rejected, not found, invalid data).
+	 * Warning only; the draft stays as it was sent.
+	 */
+	case DRAFT_UPDATE_FAILED = 'draft_update_failed';
+
 	/** The request did not complete (DNS, TLS, timeout); create-invoice may or may not have run. */
 	case MATBAO_TRANSPORT = 'matbao_transport';
 
@@ -196,7 +208,8 @@ enum InvoiceErrorCode: string {
 			self::ORDER_REFUNDED,
 			self::ORDER_AMOUNTS_CHANGED,
 			self::ORDER_BUYER_CHANGED,
-			self::ORDER_REFUNDED_AFTER_DRAFT => InvoiceErrorKind::ORDER,
+			self::ORDER_REFUNDED_AFTER_DRAFT,
+			self::ORDER_CHANGED_AFTER_ISSUE => InvoiceErrorKind::ORDER,
 			self::MATBAO_TRANSPORT,
 			self::MATBAO_HTTP_TEMPORARY,
 			self::MATBAO_RESPONSE_UNREADABLE,
@@ -206,7 +219,8 @@ enum InvoiceErrorCode: string {
 			self::MATBAO_LOOKUP_MISMATCH,
 			self::MATBAO_SIGN_FAILED,
 			self::MATBAO_NOT_ELIGIBLE,
-			self::MATBAO_DRAFT_DELETED       => InvoiceErrorKind::MATBAO,
+			self::MATBAO_DRAFT_DELETED,
+			self::DRAFT_UPDATE_FAILED        => InvoiceErrorKind::MATBAO,
 			self::QUEUE_FAILED,
 			self::UNEXPECTED            => InvoiceErrorKind::SYSTEM,
 		};
@@ -217,7 +231,7 @@ enum InvoiceErrorCode: string {
 	 * its `draft_created` status and the draft is never updated, cancelled or recreated.
 	 */
 	public function is_post_draft_warning(): bool {
-		return in_array( $this, array( self::ORDER_AMOUNTS_CHANGED, self::ORDER_BUYER_CHANGED, self::ORDER_REFUNDED_AFTER_DRAFT ), true );
+		return in_array( $this, array( self::ORDER_AMOUNTS_CHANGED, self::ORDER_BUYER_CHANGED, self::ORDER_REFUNDED_AFTER_DRAFT, self::ORDER_CHANGED_AFTER_ISSUE, self::DRAFT_UPDATE_FAILED ), true );
 	}
 
 	/**
@@ -279,6 +293,8 @@ enum InvoiceErrorCode: string {
 			self::ORDER_AMOUNTS_CHANGED => __( 'Số tiền đơn hàng đổi sau khi có nháp', 'einvoice-matbao' ),
 			self::ORDER_BUYER_CHANGED   => __( 'Người mua đổi sau khi có nháp', 'einvoice-matbao' ),
 			self::ORDER_REFUNDED_AFTER_DRAFT => __( 'Đơn hàng hoàn tiền sau khi có nháp', 'einvoice-matbao' ),
+			self::ORDER_CHANGED_AFTER_ISSUE => __( 'Đơn hàng đổi sau khi hóa đơn đã phát hành', 'einvoice-matbao' ),
+			self::DRAFT_UPDATE_FAILED   => __( 'Cập nhật nháp thất bại', 'einvoice-matbao' ),
 			self::MATBAO_TRANSPORT      => __( 'Không kết nối được Mắt Bão', 'einvoice-matbao' ),
 			self::MATBAO_HTTP_TEMPORARY => __( 'Mắt Bão tạm thời lỗi', 'einvoice-matbao' ),
 			self::MATBAO_RESPONSE_UNREADABLE => __( 'Không đọc được phản hồi Mắt Bão', 'einvoice-matbao' ),
@@ -327,6 +343,8 @@ enum InvoiceErrorCode: string {
 			self::ORDER_AMOUNTS_CHANGED => __( 'Số tiền đơn đổi sau khi có nháp. Sửa hoặc hủy nháp trực tiếp trên Mắt Bão cho khớp đơn.', 'einvoice-matbao' ),
 			self::ORDER_BUYER_CHANGED => __( 'Người mua đổi sau khi có nháp. Sửa thông tin người mua trên nháp trực tiếp trên Mắt Bão.', 'einvoice-matbao' ),
 			self::ORDER_REFUNDED_AFTER_DRAFT => __( 'Đơn hoàn tiền sau khi có nháp. Hủy hoặc điều chỉnh nháp trực tiếp trên Mắt Bão.', 'einvoice-matbao' ),
+			self::ORDER_CHANGED_AFTER_ISSUE => __( 'Hóa đơn không còn là nháp nên hệ thống không tự cập nhật. Kiểm tra và xử lý tay trên Mắt Bão (điều chỉnh hoặc thay thế).', 'einvoice-matbao' ),
+			self::DRAFT_UPDATE_FAILED => __( 'Cập nhật nháp thất bại. Bấm "Kiểm tra trạng thái" rồi "Cập nhật nháp", hoặc sửa tay trên Mắt Bão.', 'einvoice-matbao' ),
 			self::MATBAO_TRANSPORT => __( 'Không kết nối được Mắt Bão. Bấm "Kiểm tra kết nối" ở tab "Kết nối Mắt Bão", sau đó "Kiểm tra trạng thái" rồi "Gửi lại".', 'einvoice-matbao' ),
 			self::MATBAO_HTTP_TEMPORARY => __( 'Mắt Bão đang lỗi tạm thời. Chờ vài phút, bấm "Kiểm tra trạng thái" rồi "Gửi lại".', 'einvoice-matbao' ),
 			self::MATBAO_RESPONSE_UNREADABLE => __( 'Không đọc được phản hồi Mắt Bão. Bấm "Kiểm tra trạng thái" trước khi bấm "Gửi lại" để tránh tạo trùng.', 'einvoice-matbao' ),
