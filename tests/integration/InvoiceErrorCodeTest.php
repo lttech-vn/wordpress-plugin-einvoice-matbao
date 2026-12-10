@@ -52,6 +52,8 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 			'order_amounts_changed'      => array( 'order_amounts_changed', 'order', 'stopped', false ),
 			'order_buyer_changed'        => array( 'order_buyer_changed', 'order', 'stopped', false ),
 			'order_refunded_after_draft' => array( 'order_refunded_after_draft', 'order', 'stopped', false ),
+			'order_changed_after_issue'  => array( 'order_changed_after_issue', 'order', 'stopped', false ),
+			'draft_update_failed'        => array( 'draft_update_failed', 'matbao', 'failed', false ),
 			'matbao_transport'           => array( 'matbao_transport', 'matbao', 'failed', true ),
 			'matbao_http_temporary'      => array( 'matbao_http_temporary', 'matbao', 'failed', true ),
 			'matbao_response_unreadable' => array( 'matbao_response_unreadable', 'matbao', 'failed', true ),
@@ -101,7 +103,7 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 		sort( $listed );
 		sort( $cases );
 		$this->assertSame( $listed, $cases );
-		$this->assertCount( 40, $cases );
+		$this->assertCount( 42, $cases );
 	}
 
 	/**
@@ -164,6 +166,22 @@ final class InvoiceErrorCodeTest extends WP_UnitTestCase {
 		}
 		$this->assertFalse( InvoiceErrorCode::ORDER_AMOUNTS_CHANGED->is_matbao_status_warning() );
 		$this->assertFalse( InvoiceErrorCode::MATBAO_API->is_matbao_status_warning() );
+	}
+
+	public function test_draft_update_codes_are_post_draft_warnings_that_need_attention(): void {
+		foreach ( array( InvoiceErrorCode::ORDER_CHANGED_AFTER_ISSUE, InvoiceErrorCode::DRAFT_UPDATE_FAILED ) as $code ) {
+			$this->assertTrue( $code->needs_attention(), $code->value );
+			$this->assertTrue( $code->is_post_draft_warning(), $code->value );
+			$this->assertFalse( $code->is_matbao_status_warning(), $code->value );
+			$this->assertFalse( $code->is_draft_data_warning(), $code->value );
+		}
+	}
+
+	public function test_draft_update_code_texts_verbatim(): void {
+		$this->assertSame( 'Hóa đơn không còn là nháp nên hệ thống không tự cập nhật. Kiểm tra và xử lý tay trên Mắt Bão (điều chỉnh hoặc thay thế).', InvoiceErrorCode::ORDER_CHANGED_AFTER_ISSUE->hint() );
+		$this->assertSame( 'Cập nhật nháp thất bại. Bấm "Kiểm tra trạng thái" rồi "Cập nhật nháp", hoặc sửa tay trên Mắt Bão.', InvoiceErrorCode::DRAFT_UPDATE_FAILED->hint() );
+		$this->assertSame( 'Đơn hàng đổi sau khi hóa đơn đã phát hành', InvoiceErrorCode::ORDER_CHANGED_AFTER_ISSUE->label() );
+		$this->assertSame( 'Cập nhật nháp thất bại', InvoiceErrorCode::DRAFT_UPDATE_FAILED->label() );
 	}
 
 	public function test_tax_total_mismatch_hint_verbatim(): void {

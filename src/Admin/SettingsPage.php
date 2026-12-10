@@ -282,6 +282,22 @@ final class SettingsPage {
 					<div class="einv-result" aria-live="polite"></div>
 				</section>
 
+				<section class="<?php echo esc_attr( self::CARD ); ?>">
+					<h2 class="<?php echo esc_attr( self::TITLE ); ?>"><?php esc_html_e( 'Cập nhật nháp khi đơn đổi', 'einvoice-matbao' ); ?></h2>
+					<form hx-post="<?php echo esc_url( rest_url( SettingsController::NAMESPACE . '/settings/draft-update' ) ); ?>" hx-target="next .einv-result" class="mt-4 space-y-4">
+						<div>
+							<label class="flex items-center gap-2 text-[14px] text-einv-ink">
+								<input id="einv-auto-update-draft" type="checkbox" name="auto_update_draft" value="1" <?php checked( $settings->auto_update_draft() ); ?> />
+								<?php esc_html_e( 'Tự động cập nhật nháp khi đơn hàng đổi', 'einvoice-matbao' ); ?>
+							</label>
+							<p class="<?php echo esc_attr( self::HELP ); ?>"><?php esc_html_e( 'Khi đổi số tiền hoặc người mua sau khi có nháp, nháp được ghi đè bằng dữ liệu mới của đơn. Tắt thì chỉ cảnh báo. Đơn đã hoàn tiền và hóa đơn đã phát hành luôn chỉ cảnh báo.', 'einvoice-matbao' ); ?></p>
+							<p class="<?php echo esc_attr( self::HELP ); ?> font-medium"><?php esc_html_e( 'Bật công tắc này, nháp sẽ bị ghi đè và mất mọi chỉnh sửa tay trên Mắt Bão.', 'einvoice-matbao' ); ?></p>
+						</div>
+						<button type="submit" class="<?php echo esc_attr( self::BUTTON ); ?>"><?php esc_html_e( 'Lưu', 'einvoice-matbao' ); ?></button>
+					</form>
+					<div class="einv-result" aria-live="polite"></div>
+				</section>
+
 				<?php echo TaxRateMapCard::render(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in TaxRateMapCard. ?>
 				<?php echo TaxRateMapCard::notice_region(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in TaxRateMapCard. ?>
 

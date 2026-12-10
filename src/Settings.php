@@ -112,6 +112,23 @@ final class Settings {
 	}
 
 	/**
+	 * Whether a draft is overwritten automatically when its order changes (off by default: the
+	 * overwrite discards manual edits made to the draft on Mat Bao).
+	 */
+	public function auto_update_draft(): bool {
+		return '1' === $this->string_value( 'auto_update_draft' );
+	}
+
+	/**
+	 * Turns the automatic draft update on or off.
+	 *
+	 * @param bool $enabled Whether to overwrite the draft when the order changes.
+	 */
+	public function save_auto_update_draft( bool $enabled ): void {
+		$this->update( array( 'auto_update_draft' => $enabled ? '1' : '' ) );
+	}
+
+	/**
 	 * Whether Lark alerts are switched on. Until the switch is first saved it follows whether a
 	 * webhook is stored, so sites that already receive alerts keep receiving them.
 	 *

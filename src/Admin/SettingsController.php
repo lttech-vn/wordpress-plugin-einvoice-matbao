@@ -55,6 +55,7 @@ final class SettingsController {
 			'/settings/template'            => array( WP_REST_Server::CREATABLE, 'save_template' ),
 			'/settings/invoicing'           => array( WP_REST_Server::CREATABLE, 'save_invoicing' ),
 			'/settings/unit'                => array( WP_REST_Server::CREATABLE, 'save_unit' ),
+			'/settings/draft-update'        => array( WP_REST_Server::CREATABLE, 'save_draft_update' ),
 			'/settings/tax-rate-map/add'    => array( WP_REST_Server::CREATABLE, 'add_tax_rate' ),
 			'/settings/tax-rate-map/remove' => array( WP_REST_Server::CREATABLE, 'remove_tax_rate' ),
 			'/tabs/(?P<tab>[^/]+)'          => array( WP_REST_Server::READABLE, 'show_tab' ),
@@ -330,6 +331,23 @@ final class SettingsController {
 				__( 'Đã lưu. Đơn vị tính mặc định: %s.', 'einvoice-matbao' ),
 				$settings->default_unit()
 			)
+		);
+	}
+
+	/**
+	 * Saves the switch that overwrites a draft automatically when its order changes.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function save_draft_update( WP_REST_Request $request ): WP_REST_Response {
+		$enable = '1' === $request->get_param( 'auto_update_draft' );
+
+		( new Settings() )->save_auto_update_draft( $enable );
+
+		return Fragment::success(
+			$enable
+				? __( 'Đã bật: khi đơn đổi sau khi có nháp, nháp được ghi đè bằng dữ liệu mới của đơn.', 'einvoice-matbao' )
+				: __( 'Đã tắt: khi đơn đổi sau khi có nháp, hệ thống chỉ cảnh báo và không sửa nháp.', 'einvoice-matbao' )
 		);
 	}
 
