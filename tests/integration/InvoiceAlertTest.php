@@ -12,6 +12,7 @@ use LTTech\EinvoiceMatbao\Alert\AlertStore;
 use LTTech\EinvoiceMatbao\Alert\InvoiceAlerts;
 use LTTech\EinvoiceMatbao\CredentialStore;
 use LTTech\EinvoiceMatbao\Invoice\DraftInvoiceWorkflow;
+use LTTech\EinvoiceMatbao\Invoice\DraftUpdater;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRepository;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
@@ -83,6 +84,69 @@ final class InvoiceAlertTest extends InvoiceWorkflowTestCase {
 		$this->assertStringContainsString( 'matbao_http', $text );
 		$this->assertStringContainsString( InvoiceErrorCode::MATBAO_HTTP->hint(), $text );
 		$this->assertStringContainsString( $order->get_edit_order_url(), $text );
+	}
+
+	public function test_draft_update_failed_alerts_once(): void {
+		$this->configure_lark();
+		$order = $this->drafted_order_with_failing_update();
+
+		( new DraftUpdater() )->update( $this->invoice_of( $order ) );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
+
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$sent = $this->http->requests_to( $this->lark_route() );
+		$this->assertCount( 1, $sent );
+		$text = $sent[0]['body']['content']['text'];
+		$this->assertStringContainsString( 'draft_update_failed', $text );
+		$this->assertStringContainsString( InvoiceErrorCode::DRAFT_UPDATE_FAILED->hint(), $text );
+		foreach ( array( 'Nguyễn', 'Văn A', 'buyer@example.invalid', 'Sai dữ liệu' ) as $forbidden ) {
+			$this->assertStringNotContainsString( $forbidden, $text, $forbidden );
+		}
+	}
+
+	public function test_second_failed_update_alerts_again(): void {
+		$this->configure_lark();
+		$order = $this->drafted_order_with_failing_update();
+
+		( new DraftUpdater() )->update( $this->invoice_of( $order ) );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
+		( new DraftUpdater() )->update( $this->invoice_of( $order ) );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
+
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$this->assertCount( 2, $this->http->requests_to( $this->lark_route() ) );
+	}
+
+	/**
+	 * A `draft_created` order whose next update is rejected by Mat Bao.
+	 */
+	private function drafted_order_with_failing_update(): WC_Order {
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok();
+		$order = $this->create_order( array( array( $this->create_product( 'A', '100000' ), 1 ) ) );
+		$this->complete_and_run( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->invoice_of( $order )?->status );
+		$this->run_actions( InvoiceAlerts::SEND_ACTION );
+		$this->http->requests = array();
+		$this->fake_lookup_found();
+		$this->http->respond_json(
+			self::CREATE_ROUTE,
+			200,
+			array(
+				'errorCode' => 200,
+				'data'      => array(
+					array(
+						'errorCode' => 304,
+						'message'   => 'Sai dữ liệu',
+						'success'   => false,
+					),
+				),
+				'success'   => true,
+			)
+		);
+
+		return $order;
 	}
 
 	public function test_lark_payload_and_notice_contain_no_personal_data_or_secrets(): void {

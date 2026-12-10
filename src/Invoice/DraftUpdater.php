@@ -62,6 +62,10 @@ final class DraftUpdater {
 	 * @param int $order_id Order ID.
 	 */
 	public static function run( int $order_id ): void {
+		// An action queued while the switch was on must not overwrite a draft after it was turned off.
+		if ( ! ( new Settings() )->auto_update_draft() ) {
+			return;
+		}
 		$invoice = ( new InvoiceRepository() )->find_by_order( $order_id );
 		if ( null !== $invoice ) {
 			( new self() )->update( $invoice );
@@ -134,8 +138,8 @@ final class DraftUpdater {
 		try {
 			$found = $this->lookup->find_single_draft( $client, $invoice );
 		} catch ( MatbaoError $error ) {
-			/* translators: %s: Mat Bao message. */
-			return $this->fail( $invoice, $attempt, sprintf( __( 'Không cập nhật được hóa đơn nháp: không tra cứu được hóa đơn trên Mắt Bão (%s).', 'einvoice-matbao' ), Redactor::redact( $error->getMessage() ) ), $state, $error );
+			/* translators: %s: Mat Bao code or HTTP status. */
+			return $this->fail( $invoice, $attempt, sprintf( __( 'Không cập nhật được hóa đơn nháp: không tra cứu được hóa đơn trên Mắt Bão (%s).', 'einvoice-matbao' ), self::error_code_label( $error ) ), $state, $error );
 		}
 		if ( DraftLookupResult::MISSING === $found ) {
 			return $this->fail( $invoice, $attempt, __( 'Không cập nhật được hóa đơn nháp: Mắt Bão không tìm thấy nháp theo mã tham chiếu. Bấm "Kiểm tra trạng thái" để xem nháp còn trên Mắt Bão không.', 'einvoice-matbao' ), $state );
@@ -182,8 +186,8 @@ final class DraftUpdater {
 		try {
 			$invoice_id = $client->create_invoice( $payload->fields );
 		} catch ( MatbaoError $error ) {
-			/* translators: %s: Mat Bao message. */
-			return $this->fail( $invoice, $attempt, sprintf( __( 'Mắt Bão không nhận bản cập nhật hóa đơn nháp; nháp cũ được giữ nguyên. Lỗi: %s', 'einvoice-matbao' ), Redactor::redact( $error->getMessage() ) ), $state, $error );
+			/* translators: %s: Mat Bao code or HTTP status. */
+			return $this->fail( $invoice, $attempt, sprintf( __( 'Mắt Bão từ chối bản cập nhật hóa đơn nháp (%s); nháp cũ được giữ nguyên.', 'einvoice-matbao' ), self::error_code_label( $error ) ), $state, $error );
 		}
 
 		$fields = array( 'buyer_name' => mb_substr( $snapshot->buyer_name, 0, Settings::MAX_BUYER_NAME_LENGTH ) );
@@ -212,6 +216,24 @@ final class DraftUpdater {
 		$this->recorder->failure( $invoice, $attempt, InvoiceErrorCode::DRAFT_UPDATE_FAILED, $reason, $state, $error );
 
 		return DraftUpdateResult::FAILED;
+	}
+
+	/**
+	 * Fixed-vocabulary label of a Mat Bao failure. The free text of Mat Bao may echo buyer values, so it is never stored.
+	 *
+	 * @param MatbaoError $error Failed call.
+	 */
+	private static function error_code_label( MatbaoError $error ): string {
+		if ( null !== $error->api_code ) {
+			/* translators: %d: Mat Bao error code. */
+			return sprintf( __( 'mã %d', 'einvoice-matbao' ), $error->api_code );
+		}
+		if ( null !== $error->http_status ) {
+			/* translators: %d: HTTP status. */
+			return sprintf( __( 'HTTP %d', 'einvoice-matbao' ), $error->http_status );
+		}
+
+		return __( 'lỗi kết nối', 'einvoice-matbao' );
 	}
 
 	/**

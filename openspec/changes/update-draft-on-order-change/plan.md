@@ -22,7 +22,7 @@
 | `DraftPayloadBuilder::build()` | modified | thêm tham số cuối `int $duplicate_mode = self::DUPLICATE_SKIP`; `DUPLICATE_SKIP = 1`, `DUPLICATE_OVERWRITE = 2` → `KTraMTChieuTrung` | no |
 | `DraftUpdater` | new | `final class DraftUpdater { public function update( InvoiceRecord $invoice ): DraftUpdateResult; public static function run( int $order_id ): void; public const ACTION = 'einvoice_matbao_update_draft'; }` — chỉ điều phối | no |
 | `DraftUpdateLookup` | new | `final class DraftUpdateLookup { public function find_single_draft( MatbaoClient $client, InvoiceRecord $invoice ): DraftLookupResult }` trả `FOUND`/`NOT_DRAFT`/`AMBIGUOUS`/`MISSING` | no |
-| `DraftUpdateRecorder` | new | `final class DraftUpdateRecorder` với `start()`, `success()`, `failure()`, `issued()` ghi attempt, trạng thái, ghi chú đơn, hook; hằng `DRAFT_UPDATED_HOOK`, `OUTCOME_UPDATED`, `OUTCOME_UPDATE_FAILED` (thêm `start()` khi apply: mở attempt trước lookup để lookup lỗi/không phải nháp cũng có dòng `update_failed` trong lịch sử) | no |
+| `DraftUpdateRecorder` | new | `final class DraftUpdateRecorder` với `start()`, `success()`, `failure()`, `issued()` ghi attempt, trạng thái, ghi chú đơn, hook; hằng `DRAFT_UPDATED_HOOK`, `OUTCOME_UPDATED`, `OUTCOME_UPDATE_FAILED` (thêm `start()` khi apply: mở attempt trước lookup để lookup lỗi/không phải nháp cũng có dòng `update_failed` trong lịch sử). Lệch hợp đồng nội bộ khác: (a) `DraftUpdater::send` lưu snapshot người mua TRƯỚC khi gọi Mắt Bão, có chủ đích; (b) `DraftUpdateRecorder::success` ghi cảnh báo `tax_total_mismatch` qua `record_warning` sau `update_status` khi payload có chênh lệch thuế; (c) `DraftUpdater::run()` thoát sớm khi công tắc tắt, nút thủ công `update()` thì không phụ thuộc công tắc; (d) lý do lỗi không lưu message tự do của Mắt Bão, chỉ câu cố định kèm mã | no |
 | `DraftLookupResult` | new | `enum DraftLookupResult: string { FOUND, NOT_DRAFT, AMBIGUOUS, MISSING }` (kiểu trả về của `DraftUpdateLookup`) | no |
 | `DraftUpdateResult` | new | `enum DraftUpdateResult: string { UPDATED, ISSUED, FAILED, BUSY, WRONG_STATUS, REFUNDED }` | no |
 | `InvoiceRepository::claim_update( int ): bool`, `release_update( int ): void`, `record_warning( int, InvoiceErrorCode, string ): void` | new | khóa `INSERT IGNORE` vào `{$wpdb->options}` (`rows_affected === 1`; xóa khóa > 5 phút và đóng attempt mở thành `abandoned`); `record_warning` là một `UPDATE` ghi `error_code`, `error_kind`, `status_reason`, `alert_cycle = alert_cycle + 1`, giữ status | no |
@@ -190,13 +190,13 @@ Thứ tự quan trọng trong `DraftUpdater::update()`: lấy `OrderState::encod
 - Updated outcome label, Failed update outcome label → `InvoiceAdminActionsRestTest::test_history_labels_update_outcomes`
 
 **admin-settings**
-- Default off → `SettingsInvoicingRestTest::test_auto_update_defaults_off`
-- Switch on → `SettingsInvoicingRestTest::test_auto_update_can_be_switched_on`
-- Switch off again → `SettingsInvoicingRestTest::test_auto_update_can_be_switched_off`
-- Not for non administrators → `SettingsInvoicingRestTest::test_auto_update_requires_admin`
+- Default off → `SettingsInvoicingRestTest::test_auto_update_draft_is_off_by_default`
+- Switch on → `SettingsInvoicingRestTest::test_draft_update_switch_is_saved_on_and_off`
+- Switch off again → `SettingsInvoicingRestTest::test_draft_update_switch_is_saved_on_and_off`
+- Not for non administrators → `SettingsInvoicingRestTest::test_non_admin_cannot_change_the_draft_update_switch`
 
 **failure-alerts**
 - Hints exist → `InvoiceErrorCodeTest::test_every_code_has_a_hint`
-- Issued hint → `InvoiceErrorCodeTest::test_order_changed_after_issue_hint`
+- Issued hint → `InvoiceErrorCodeTest::test_draft_update_code_texts_verbatim`
 - Alert once → `InvoiceAlertTest::test_draft_update_failed_alerts_once`
 - Alert again after another failed update → `InvoiceAlertTest::test_second_failed_update_alerts_again`

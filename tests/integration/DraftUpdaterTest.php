@@ -439,7 +439,8 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( 'draft_update_failed', $invoice->error_code );
 		$this->assertSame( self::DRAFT_ID, $invoice->matbao_invoice_id );
 		$this->assertStringContainsString( 'nháp cũ được giữ nguyên', $invoice->status_reason );
-		$this->assertStringContainsString( 'không thể ghi đè', $invoice->status_reason );
+		$this->assertStringContainsString( '(mã 304)', $invoice->status_reason );
+		$this->assertStringNotContainsString( 'không thể ghi đè', $invoice->status_reason, 'Mat Bao free text is not stored.' );
 		$this->assertSame( array( 'update_failed', 'update_failed' ), $this->update_outcomes( $invoice ) );
 		$this->assertSame( ( $before?->alert_cycle ?? 0 ) + 2, $invoice->alert_cycle, 'Each failure starts an alert cycle.' );
 		$this->assertSame( array( 'draft_update_failed', 'draft_update_failed' ), $this->hooks->codes );
@@ -448,6 +449,58 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 		// rejection; the failure is visible and the order state was recorded.
 		$this->assertSame( '0900000002', ( new BuyerSnapshotter() )->load( $this->fresh( $order ) )?->fields['NMua_SDThoai'] );
 		$this->assertSame( OrderState::encode( $this->fresh( $order ) ), $this->invoice_of( $order )?->order_state );
+	}
+
+	public function test_matbao_message_with_personal_data_is_never_stored(): void {
+		$order = $this->drafted_order();
+		$this->fake_lookup_found( self::DRAFT_ID );
+		$this->fake_create_rejected( 304, 'Email buyer@example.invalid hoặc MST 0312345678 không hợp lệ' );
+
+		$this->assertSame( DraftUpdateResult::FAILED, $this->update( $order ) );
+
+		$invoice  = $this->invoice_of( $order );
+		$attempts = $this->attempts_of( $invoice );
+		$stored   = (string) $invoice?->status_reason . ' ' . (string) end( $attempts )['message'];
+		$this->assertStringNotContainsString( 'buyer@example.invalid', $stored );
+		$this->assertStringNotContainsString( '0312345678', $stored );
+		$this->assertSame( 304, (int) end( $attempts )['api_code'], 'The code columns stay filled.' );
+		$this->assertStringContainsString( '(mã 304)', $invoice->status_reason );
+
+		$this->http->respond_json( self::LOOKUP_ROUTE, 500, array( 'message' => 'Lỗi cho buyer@example.invalid 0312345678' ) );
+		$this->assertSame( DraftUpdateResult::FAILED, $this->update( $order ) );
+		$invoice  = $this->invoice_of( $order );
+		$attempts = $this->attempts_of( $invoice );
+		$stored   = (string) $invoice?->status_reason . ' ' . (string) end( $attempts )['message'];
+		$this->assertStringNotContainsString( 'buyer@example.invalid', $stored );
+		$this->assertStringNotContainsString( '0312345678', $stored );
+	}
+
+	public function test_queued_run_does_nothing_after_the_switch_is_turned_off(): void {
+		$order = $this->fresh( $this->drafted_order() );
+		( new Settings() )->save_auto_update_draft( true );
+		$order->set_billing_phone( '0900000002' );
+		$order->save();
+		OrderChangeWatcher::flush();
+		( new Settings() )->save_auto_update_draft( false );
+		$before = $this->invoice_of( $order );
+		$this->fake_lookup_found( self::DRAFT_ID );
+
+		DraftUpdater::run( $order->get_id() );
+
+		$this->assertCount( 1, $this->sent_invoices(), 'No overwrite.' );
+		$this->assertCount( 0, $this->http->requests_to( self::LOOKUP_ROUTE ) );
+		$this->assertEquals( $before, $this->invoice_of( $order ) );
+	}
+
+	public function test_manual_update_works_with_the_switch_off(): void {
+		$order = $this->fresh( $this->drafted_order() );
+		$this->assertFalse( ( new Settings() )->auto_update_draft() );
+		$order->set_billing_phone( '0900000002' );
+		$order->save();
+		$this->fake_lookup_found( self::DRAFT_ID );
+
+		$this->assertSame( DraftUpdateResult::UPDATED, $this->update( $order ) );
+		$this->assertCount( 2, $this->sent_invoices() );
 	}
 
 	public function test_lookup_failure_records_update_failed_without_create(): void {
@@ -461,6 +514,7 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice?->status );
 		$this->assertSame( 'draft_update_failed', $invoice->error_code );
 		$this->assertStringContainsString( 'không tra cứu được', $invoice->status_reason );
+		$this->assertStringContainsString( '(HTTP 500)', $invoice->status_reason );
 		$this->assertSame( array( 'update_failed' ), $this->update_outcomes( $invoice ) );
 		$attempts = $this->attempts_of( $invoice );
 		$this->assertSame( 500, (int) end( $attempts )['http_status'] );
@@ -560,6 +614,7 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 
 	public function test_run_updates_the_draft_of_an_order(): void {
 		$order = $this->fresh( $this->drafted_order() );
+		( new Settings() )->save_auto_update_draft( true );
 		$order->set_billing_phone( '0900000002' );
 		$order->save();
 		$this->fake_lookup_found( self::DRAFT_ID );

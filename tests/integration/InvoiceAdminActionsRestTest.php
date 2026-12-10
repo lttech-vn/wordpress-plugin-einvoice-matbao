@@ -818,7 +818,7 @@ final class InvoiceAdminActionsRestTest extends InvoiceWorkflowTestCase {
 		$response = $this->update_draft( $order );
 
 		$this->assertSame( 422, $response->get_status() );
-		$this->assertStringContainsString( 'Mắt Bão không nhận bản cập nhật', $this->html( $response ) );
+		$this->assertStringContainsString( 'Mắt Bão từ chối bản cập nhật hóa đơn nháp (HTTP 500)', $this->html( $response ) );
 		$this->assertSame( 'draft_update_failed', $this->record( $order )->error_code );
 	}
 
