@@ -378,6 +378,84 @@ final class InvoiceRepositoryTest extends WP_UnitTestCase {
 		$this->assertSame( InvoiceErrorCode::MATBAO_SIGN_FAILED, $warned->error() );
 	}
 
+	public function test_second_update_claim_loses_until_released(): void {
+		$repository = new InvoiceRepository();
+		$id         = $this->draft( 9301 );
+
+		$this->assertTrue( $repository->claim_update( $id ) );
+		$this->assertFalse( $repository->claim_update( $id ) );
+		$this->assertTrue( $repository->claim_update( $this->draft( 9302 ) ), 'Locks are per invoice.' );
+
+		$repository->release_update( $id );
+		$this->assertTrue( $repository->claim_update( $id ) );
+		$this->assertSame( 'no', $this->lock_autoload( $id ) );
+	}
+
+	public function test_stale_update_lock_is_taken_over_and_closes_open_attempts(): void {
+		global $wpdb;
+
+		$repository = new InvoiceRepository();
+		$id         = $this->draft( 9303 );
+		$open       = $repository->start_attempt( $id );
+		$closed     = $repository->start_attempt( $id );
+		$repository->finish_attempt( $closed, 'updated' );
+		$this->assertTrue( $repository->claim_update( $id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- ages the lock row on purpose.
+		$wpdb->update( $wpdb->options, array( 'option_value' => (string) ( time() - 301 ) ), array( 'option_name' => 'einvoice_matbao_update_lock_' . $id ) );
+
+		$this->assertTrue( $repository->claim_update( $id ) );
+		$this->assertFalse( $repository->claim_update( $id ), 'The new lock is fresh.' );
+		$outcomes = array_column( $repository->attempts( $id ), 'outcome', 'id' );
+		$this->assertSame( 'abandoned', $outcomes[ $open ] );
+		$this->assertSame( 'updated', $outcomes[ $closed ] );
+	}
+
+	public function test_fresh_update_lock_is_not_taken_over(): void {
+		global $wpdb;
+
+		$repository = new InvoiceRepository();
+		$id         = $this->draft( 9304 );
+		$open       = $repository->start_attempt( $id );
+		$this->assertTrue( $repository->claim_update( $id ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- ages the lock row on purpose.
+		$wpdb->update( $wpdb->options, array( 'option_value' => (string) ( time() - 290 ) ), array( 'option_name' => 'einvoice_matbao_update_lock_' . $id ) );
+
+		$this->assertFalse( $repository->claim_update( $id ) );
+		$this->assertNull( $repository->attempts( $id )[0]['outcome'], 'The running attempt is left alone.' );
+		$this->assertSame( $open, (int) $repository->attempts( $id )[0]['id'] );
+	}
+
+	public function test_record_warning_keeps_status_and_starts_an_alert_cycle(): void {
+		$repository = new InvoiceRepository();
+		$id         = $this->draft( 9305, self::filled_matbao_columns() );
+		$before     = $this->record( $id );
+
+		$repository->record_warning( $id, InvoiceErrorCode::DRAFT_UPDATE_FAILED, 'Lý do' );
+		$repository->record_warning( $id, InvoiceErrorCode::DRAFT_UPDATE_FAILED, 'Lý do' );
+
+		$after = $this->record( $id );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $after->status );
+		$this->assertSame( 'draft_update_failed', $after->error_code );
+		$this->assertSame( 'matbao', $after->error_kind );
+		$this->assertSame( 'Lý do', $after->status_reason );
+		$this->assertSame( $before->alert_cycle + 2, $after->alert_cycle );
+		$this->assertSame( $before->matbao_invoice_id, $after->matbao_invoice_id );
+		$this->assertSame( $before->matbao_status, $after->matbao_status );
+		$this->assertSame( $before->retry_cycle_start, $after->retry_cycle_start );
+	}
+
+	/**
+	 * `autoload` of the update lock row of an invoice.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 */
+	private function lock_autoload( int $invoice_id ): string {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- reads the raw lock row.
+		return (string) $wpdb->get_var( $wpdb->prepare( 'SELECT autoload FROM %i WHERE option_name = %s', $wpdb->options, 'einvoice_matbao_update_lock_' . $invoice_id ) );
+	}
+
 	/**
 	 * Inserts a `draft_created` invoice, overridable column by column.
 	 *

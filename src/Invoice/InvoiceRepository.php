@@ -22,6 +22,12 @@ final class InvoiceRepository {
 	/** `from` of a status log when the caller does not know the previous status. */
 	private const UNKNOWN_STATUS = 'unknown';
 
+	/** Option name prefix of the per-invoice draft update lock (claim_update()). */
+	private const UPDATE_LOCK_PREFIX = 'einvoice_matbao_update_lock_';
+
+	/** An update lock older than this belongs to a runner that died. */
+	private const UPDATE_LOCK_SECONDS = 5 * MINUTE_IN_SECONDS;
+
 	/** Columns holding what was read from Mat Bao; cleared when the invoice gets another Mat Bao invoice ID. */
 	private const MATBAO_STATUS_COLUMNS = array(
 		'matbao_status',
@@ -251,6 +257,119 @@ final class InvoiceRepository {
 		}
 
 		return 1 === $updated;
+	}
+
+	/**
+	 * Takes the update lock of an invoice: a row in the options table, inserted with `INSERT IGNORE`
+	 * so of two concurrent callers exactly one wins. A lock older than UPDATE_LOCK_SECONDS belongs to
+	 * a runner that died; it is removed with a conditional `DELETE` (only one taker can remove it),
+	 * the attempts that runner left open are closed as `abandoned`, and the lock is taken again.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 * @return bool Whether this call holds the lock.
+	 */
+	public function claim_update( int $invoice_id ): bool {
+		if ( $this->insert_update_lock( $invoice_id ) ) {
+			return true;
+		}
+		if ( ! $this->remove_stale_update_lock( $invoice_id ) ) {
+			return false;
+		}
+
+		foreach ( $this->attempts( $invoice_id ) as $attempt ) {
+			if ( null === $attempt['outcome'] ) {
+				$this->finish_attempt( (int) $attempt['id'], 'abandoned', null, null, null, __( 'Lần cập nhật nháp dừng giữa chừng.', 'einvoice-matbao' ) );
+			}
+		}
+
+		return $this->insert_update_lock( $invoice_id );
+	}
+
+	/**
+	 * Releases the update lock of an invoice.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 */
+	public function release_update( int $invoice_id ): void {
+		global $wpdb;
+
+		$sql = 'DELETE FROM %i WHERE option_name = %s';
+		$this->traced( $sql, array( $wpdb->options ), fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ) ) ) );
+	}
+
+	/**
+	 * Records a warning on a row without touching its status, and starts a new alert cycle so every
+	 * occurrence alerts, even with the same code as before.
+	 *
+	 * @param int              $invoice_id Invoice row ID.
+	 * @param InvoiceErrorCode $code       Warning.
+	 * @param string           $reason     Vietnamese reason, without secrets or personal data.
+	 */
+	public function record_warning( int $invoice_id, InvoiceErrorCode $code, string $reason ): void {
+		global $wpdb;
+
+		$sql = 'UPDATE %i SET error_code = %s, error_kind = %s, status_reason = %s, alert_cycle = alert_cycle + 1, updated_at = %s WHERE id = %d';
+		$this->traced(
+			$sql,
+			array( Schema::invoice_table() ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, Schema::invoice_table(), $code->value, $code->kind()->value, $reason, current_time( 'mysql', true ), $invoice_id ) )
+		);
+		Monitor::log(
+			'info',
+			'invoice warning recorded',
+			array(
+				'invoice.id' => $invoice_id,
+				'error_code' => $code->value,
+			)
+		);
+	}
+
+	/**
+	 * Inserts the update lock row unless it exists.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 * @return bool Whether this call inserted it.
+	 */
+	private function insert_update_lock( int $invoice_id ): bool {
+		global $wpdb;
+
+		$sql      = 'INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, %s)';
+		$inserted = $this->traced(
+			$sql,
+			array( $wpdb->options ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ), (string) time(), 'no' ) )
+		);
+
+		return 1 === $inserted;
+	}
+
+	/**
+	 * Removes the update lock row only when it is older than UPDATE_LOCK_SECONDS.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 * @return bool Whether this call removed a stale lock.
+	 */
+	private function remove_stale_update_lock( int $invoice_id ): bool {
+		global $wpdb;
+
+		// The value is a unix timestamp; CAST keeps the comparison numeric.
+		$sql     = 'DELETE FROM %i WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d';
+		$deleted = $this->traced(
+			$sql,
+			array( $wpdb->options ),
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ), time() - self::UPDATE_LOCK_SECONDS ) )
+		);
+
+		return 1 === $deleted;
+	}
+
+	/**
+	 * Option name of the update lock of an invoice.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 */
+	private static function update_lock_name( int $invoice_id ): string {
+		return self::UPDATE_LOCK_PREFIX . $invoice_id;
 	}
 
 	/**
@@ -652,7 +771,8 @@ final class InvoiceRepository {
 	 *
 	 * @param int         $attempt_id  Attempt ID.
 	 * @param string      $outcome     `success`, `failed`, `not_sent` (never reached create-invoice), `lookup_failed`,
-	 *                                 `lookup_mismatch` or `abandoned` (closed by the recovery sweep).
+	 *                                 `lookup_mismatch`, `abandoned` (closed by the recovery sweep or a stale update lock),
+	 *                                 `updated` or `update_failed` (draft overwrite, DraftUpdater).
 	 * @param string|null $error_kind  MatbaoError kind on failure.
 	 * @param int|null    $http_status HTTP status, when a response was received.
 	 * @param int|null    $api_code    Mat Bao `errorCode`, when present.
