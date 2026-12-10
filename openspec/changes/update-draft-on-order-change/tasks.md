@@ -16,9 +16,9 @@ Blocked by: none
 
 Blocked by: 1, 2
 
-- [ ] 3.1 Tạo `src/Invoice/DraftUpdater.php` (điều phối), `DraftUpdateLookup.php` (kiểm đúng một nháp) và `DraftUpdateRecorder.php` (ghi kết quả); thêm `InvoiceRepository::claim_update()`/`release_update()` (khóa atomic) và `record_warning()` (ghi lỗi giữ status, tăng `alert_cycle`). Luồng: điều kiện (`draft_created`, đơn chưa hoàn tiền, credentials), khóa đua atomic bằng `INSERT IGNORE`, lookup theo `MTChieu` và mẫu đã lưu, kiểm tra đúng một nháp, chụp lại snapshot và validate người mua, build payload ghi đè bằng mẫu và `NLap` đã lưu, gọi `create_invoice`.
-- [ ] 3.2 Ghi nhận kết quả: `updated` (attempt, xóa lỗi, lưu `maSoHDon`, `order_state`, ghi chú đơn không dữ liệu cá nhân, hook `einvoice_matbao_draft_updated`) và các nhánh `order_changed_after_issue`, `draft_update_failed`, kèm hook needs-attention một lần.
-- [ ] 3.3 Test `tests/integration/DraftUpdaterTest.php` phủ từng scenario của `draft-invoice-update` (still a draft, already issued, ambiguous lookup, not found, header payload, mẫu mặc định đã đổi, người mua và dòng hàng mới, buyer invalid, đơn không dựng được payload, đơn hoàn tiền, ghi đè thành công, lần ghi đè thứ hai, Mắt Bão từ chối, transport, đua đồng thời, không tính retry).
+- [x] 3.1 Tạo `src/Invoice/DraftUpdater.php` (điều phối), `DraftUpdateLookup.php` (kiểm đúng một nháp) và `DraftUpdateRecorder.php` (ghi kết quả); thêm `InvoiceRepository::claim_update()`/`release_update()` (khóa atomic) và `record_warning()` (ghi lỗi giữ status, tăng `alert_cycle`). Luồng: điều kiện (`draft_created`, đơn chưa hoàn tiền, credentials), khóa đua atomic bằng `INSERT IGNORE`, lookup theo `MTChieu` và mẫu đã lưu, kiểm tra đúng một nháp, chụp lại snapshot và validate người mua, build payload ghi đè bằng mẫu và `NLap` đã lưu, gọi `create_invoice`.
+- [x] 3.2 Ghi nhận kết quả: `updated` (attempt, xóa lỗi, lưu `maSoHDon`, `order_state`, ghi chú đơn không dữ liệu cá nhân, hook `einvoice_matbao_draft_updated`) và các nhánh `order_changed_after_issue`, `draft_update_failed`, kèm hook needs-attention một lần.
+- [x] 3.3 Test `tests/integration/DraftUpdaterTest.php` phủ từng scenario của `draft-invoice-update` (still a draft, already issued, ambiguous lookup, not found, header payload, mẫu mặc định đã đổi, người mua và dòng hàng mới, buyer invalid, đơn không dựng được payload, đơn hoàn tiền, ghi đè thành công, lần ghi đè thứ hai, Mắt Bão từ chối, transport, đua đồng thời, không tính retry).
 
 ## 4. Tự động cập nhật khi đơn đổi
 
