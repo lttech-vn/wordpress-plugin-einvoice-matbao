@@ -9,6 +9,7 @@ Plugin dành riêng cho cửa hàng tại Việt Nam: tiền VND, thuế suất 
 - **Tạo nháp tự động** khi đơn hoàn thành, từ số tiền và thuế đã lưu trên đơn, theo bảng ánh xạ thuế (10%, 8%, 5%, 0%, KCT, KKKNT, Khác).
 - **Không tạo trùng:** mỗi đơn một hóa đơn gốc, mã tham chiếu cố định, tra cứu Mắt Bão trước mỗi lần gửi lại.
 - **Tự thử lại** khi Mắt Bão lỗi tạm thời (1 phút, 5 phút, 15 phút, 1 giờ, 6 giờ).
+- **Cập nhật nháp khi đơn đổi:** mặc định chỉ cảnh báo. Bật công tắc (mặc định tắt) hoặc bấm "Cập nhật nháp" để ghi đè nháp bằng dữ liệu hiện tại của đơn. Chỉ áp dụng khi Mắt Bão còn là nháp, chỉnh sửa tay trên nháp sẽ mất; đơn hoàn tiền và hóa đơn đã phát hành chỉ cảnh báo.
 - **Yêu cầu xuất hóa đơn ở checkout** cho cá nhân (CCCD) hoặc doanh nghiệp (MST), hỗ trợ Classic và Checkout Blocks. Khách không yêu cầu được xuất cho người mua vãng lai.
 - **Quản lý hóa đơn trong wp-admin:** tổng quan, danh sách, bộ lọc, lịch sử gửi, kiểm tra trạng thái, gửi lại; liên kết hai chiều giữa đơn và hóa đơn.
 - **Đồng bộ trạng thái Mắt Bão:** mỗi giờ theo dõi nháp trong 30 ngày gần nhất, cảnh báo khi hóa đơn lỗi ký, không đủ điều kiện cấp mã hoặc nháp bị xóa trên Mắt Bão.
