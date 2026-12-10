@@ -693,4 +693,185 @@ final class InvoiceAdminActionsRestTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( 422, $response->get_status() );
 		$this->assertSame( array(), $this->queued_draft_action_ids() );
 	}
+
+	private function detail( WC_Order $order ): string {
+		return $this->html( $this->htmx( 'GET', '/invoices/' . $this->record( $order )->id ) );
+	}
+
+	private function update_draft( WC_Order $order, array $params = array( 'confirm' => '1' ) ): \WP_REST_Response {
+		return $this->htmx( 'POST', '/invoices/' . $this->record( $order )->id . '/update-draft', $params );
+	}
+
+	private function set_matbao_status( WC_Order $order, int $status ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'einvoice_matbao_invoice', array( 'matbao_status' => $status ), array( 'id' => $this->record( $order )->id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	public function test_detail_shows_update_button_for_draft(): void {
+		$order = $this->order_with_draft();
+
+		$html = $this->detail( $order );
+
+		$this->assertStringContainsString( 'data-einv-update-draft', $html );
+		$this->assertStringContainsString( 'Cập nhật nháp', $html );
+		$this->assertStringContainsString( '/update-draft', $html );
+		$this->assertStringContainsString( 'GHI ĐÈ', $html );
+		$this->assertStringContainsString( 'chỉnh sửa tay', $html );
+		$this->assertStringContainsString( 'name="confirm" value="1"', $html );
+
+		$this->set_matbao_status( $order, 1 );
+		$this->assertStringContainsString( 'data-einv-update-draft', $this->detail( $order ), 'Known draft status keeps the button.' );
+	}
+
+	public function test_detail_hides_update_button_when_issued(): void {
+		$order = $this->order_with_draft();
+		$this->set_matbao_status( $order, 4 );
+
+		$this->assertStringNotContainsString( 'data-einv-update-draft', $this->detail( $order ) );
+	}
+
+	public function test_detail_hides_update_button_for_other_matbao_status(): void {
+		$order = $this->order_with_draft();
+
+		foreach ( array( 3, 0 ) as $status ) {
+			$this->set_matbao_status( $order, $status );
+			$this->assertStringNotContainsString( 'data-einv-update-draft', $this->detail( $order ), "Mat Bao status {$status}." );
+		}
+	}
+
+	public function test_detail_hides_update_button_for_refunded_order(): void {
+		$order = $this->order_with_draft();
+		wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => '10000',
+			)
+		);
+
+		$this->assertStringNotContainsString( 'data-einv-update-draft', $this->detail( $order ) );
+	}
+
+	public function test_update_draft_success_message(): void {
+		$order = $this->order_with_draft();
+		$this->fake_lookup_found( 'ZHJhZnQtMQ==' );
+		$this->fake_create_invoice_ok( 'ZHJhZnQtMQ==' );
+
+		$response = $this->update_draft( $order );
+
+		$this->assertSame( 200, $response->get_status(), $this->html( $response ) );
+		$this->assertStringContainsString( 'Đã cập nhật đè hóa đơn nháp', $this->html( $response ) );
+		$this->assertCount( 2, $this->http->requests_to( self::CREATE_ROUTE ) );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $this->record( $order )->status );
+		$this->assertStringContainsString( 'Đã cập nhật nháp', $this->detail( $order ), 'Attempt history label.' );
+	}
+
+	public function test_update_draft_requires_confirm(): void {
+		$order = $this->order_with_draft();
+		$sent  = count( $this->http->requests );
+
+		$response = $this->update_draft( $order, array() );
+
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertCount( $sent, $this->http->requests );
+	}
+
+	public function test_update_draft_rejects_other_statuses(): void {
+		$order = $this->order_with_draft();
+		$sent  = count( $this->http->requests );
+
+		foreach ( array( InvoiceStatus::FAILED, InvoiceStatus::PENDING, InvoiceStatus::STOPPED ) as $status ) {
+			$this->force_status( $order, $status );
+			$this->assertSame( 409, $this->update_draft( $order )->get_status(), $status );
+		}
+		$this->assertCount( $sent, $this->http->requests );
+	}
+
+	public function test_update_draft_unknown_invoice_is_404(): void {
+		$this->configure_matbao();
+		$this->assertSame( 404, $this->htmx( 'POST', '/invoices/999999/update-draft', array( 'confirm' => '1' ) )->get_status() );
+	}
+
+	public function test_update_draft_issued_shows_manual_error(): void {
+		$order = $this->order_with_draft();
+		$this->fake_lookup_rows(
+			array(
+				array(
+					'maSoHDon'    => 'ZHJhZnQtMQ==',
+					'maTThaiHDon' => 4,
+				),
+			)
+		);
+
+		$response = $this->update_draft( $order );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertStringContainsString( 'xử lý trực tiếp trên Mắt Bão', $this->html( $response ) );
+		$this->assertSame( 'order_changed_after_issue', $this->record( $order )->error_code );
+		$this->assertCount( 1, $this->http->requests_to( self::CREATE_ROUTE ), 'No overwrite request.' );
+	}
+
+	public function test_update_draft_failure_shows_stored_reason(): void {
+		$order = $this->order_with_draft();
+		$this->fake_lookup_found( 'ZHJhZnQtMQ==' );
+		$this->http->respond_json( self::CREATE_ROUTE, 500, array( 'message' => 'Lỗi máy chủ' ) );
+
+		$response = $this->update_draft( $order );
+
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertStringContainsString( 'Mắt Bão không nhận bản cập nhật', $this->html( $response ) );
+		$this->assertSame( 'draft_update_failed', $this->record( $order )->error_code );
+	}
+
+	public function test_update_draft_refunded_order_is_409_without_request(): void {
+		$order = $this->order_with_draft();
+		wc_create_refund(
+			array(
+				'order_id' => $order->get_id(),
+				'amount'   => '10000',
+			)
+		);
+		$sent = count( $this->http->requests );
+
+		$response = $this->update_draft( $order );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertCount( $sent, $this->http->requests );
+	}
+
+	public function test_update_draft_requires_admin(): void {
+		$order = $this->order_with_draft();
+		$sent  = count( $this->http->requests );
+
+		foreach ( array( 'shop_manager', 'subscriber' ) as $role ) {
+			$this->login_as( $role );
+			$this->assertSame( 403, $this->update_draft( $order )->get_status(), $role );
+		}
+		$this->assertCount( $sent, $this->http->requests );
+	}
+
+	public function test_update_draft_busy_returns_409(): void {
+		$order = $this->order_with_draft();
+		$this->assertTrue( ( new InvoiceRepository() )->claim_update( $this->record( $order )->id ) );
+		$sent = count( $this->http->requests );
+
+		$response = $this->update_draft( $order );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertStringContainsString( 'xử lý ở nơi khác', $this->html( $response ) );
+		$this->assertCount( $sent, $this->http->requests );
+	}
+
+	public function test_history_labels_update_outcomes(): void {
+		$order      = $this->order_with_draft();
+		$repository = new InvoiceRepository();
+		$id         = $this->record( $order )->id;
+		$repository->finish_attempt( $repository->start_attempt( $id ), 'updated' );
+		$repository->finish_attempt( $repository->start_attempt( $id ), 'update_failed', null, null, null, 'Lý do thử' );
+
+		$html = $this->detail( $order );
+
+		$this->assertStringContainsString( 'data-einv-attempt="updated"', $html );
+		$this->assertStringContainsString( 'Đã cập nhật nháp', $html );
+		$this->assertStringContainsString( 'Cập nhật nháp thất bại', $html );
+	}
 }

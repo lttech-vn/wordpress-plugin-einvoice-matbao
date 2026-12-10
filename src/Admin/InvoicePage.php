@@ -7,6 +7,7 @@
 
 namespace LTTech\EinvoiceMatbao\Admin;
 
+use LTTech\EinvoiceMatbao\Invoice\DraftUpdateRecorder;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceErrorCode;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceRecord;
 use LTTech\EinvoiceMatbao\Invoice\InvoiceStatus;
@@ -310,6 +311,7 @@ final class InvoicePage {
 			$html .= sprintf( '<button type="button" class="%1$s" hx-post="%2$s" hx-target="next .einv-result" hx-params="none">%3$s</button>', esc_attr( self::SECONDARY ), esc_url( $base . '/check' ), esc_html__( 'Kiểm tra trạng thái', 'einvoice-matbao' ) );
 		}
 		$html .= '</div><div class="einv-result" aria-live="polite"></div>';
+		$html .= self::update_draft_form( $invoice, $base . '/update-draft' );
 		$html .= self::resend_form( $invoice, $base . '/resend' );
 
 		return $html . '</section>';
@@ -417,6 +419,41 @@ final class InvoicePage {
 	}
 
 	/**
+	 * Manual draft update form: only for a created draft Mat Bao has not reported as anything but a
+	 * draft (unknown counts as one) and whose order is not refunded.
+	 *
+	 * @param InvoiceRecord $invoice Invoice.
+	 * @param string        $url     Update route.
+	 */
+	private static function update_draft_form( InvoiceRecord $invoice, string $url ): string {
+		if ( InvoiceStatus::DRAFT_CREATED !== $invoice->status || ! self::may_update_draft( $invoice ) ) {
+			return '';
+		}
+
+		return sprintf(
+			'<form class="mt-4 space-y-2" data-einv-update-draft hx-post="%1$s" hx-target="next .einv-result" hx-confirm="%2$s"><input type="hidden" name="confirm" value="1" /><button type="submit" class="%3$s">%4$s</button></form><div class="einv-result" aria-live="polite"></div>',
+			esc_url( $url ),
+			esc_attr__( 'Cập nhật nháp sẽ GHI ĐÈ toàn bộ hóa đơn nháp trên Mắt Bão bằng thông tin hiện tại của đơn hàng. Mọi chỉnh sửa tay đã làm trên nháp ở Mắt Bão sẽ MẤT. Tiếp tục?', 'einvoice-matbao' ),
+			esc_attr( self::BUTTON ),
+			esc_html__( 'Cập nhật nháp', 'einvoice-matbao' )
+		);
+	}
+
+	/**
+	 * Whether the draft is still one as far as the plugin knows and its order is not refunded.
+	 *
+	 * @param InvoiceRecord $invoice Invoice in `draft_created`.
+	 */
+	private static function may_update_draft( InvoiceRecord $invoice ): bool {
+		if ( null !== $invoice->matbao_status && MatbaoStatus::DRAFT !== $invoice->matbao_status() ) {
+			return false;
+		}
+		$order = wc_get_order( $invoice->order_id );
+
+		return $order instanceof \WC_Order && (float) $order->get_total_refunded() <= 0;
+	}
+
+	/**
 	 * Resend form shown after a check found the draft missing.
 	 *
 	 * @param string $url Resend route.
@@ -445,6 +482,8 @@ final class InvoicePage {
 			'lookup_failed'                           => __( 'Tra cứu thất bại', 'einvoice-matbao' ),
 			'lookup_mismatch'                         => __( 'Tra cứu không khớp', 'einvoice-matbao' ),
 			'abandoned'                               => __( 'Bị bỏ dở', 'einvoice-matbao' ),
+			DraftUpdateRecorder::OUTCOME_UPDATED       => __( 'Đã cập nhật nháp', 'einvoice-matbao' ),
+			DraftUpdateRecorder::OUTCOME_UPDATE_FAILED => __( 'Cập nhật nháp thất bại', 'einvoice-matbao' ),
 			InvoiceController::OUTCOME_ADMIN_ABSENT   => __( 'Admin xác nhận chưa có hóa đơn', 'einvoice-matbao' ),
 			''                                        => __( 'Đang chạy', 'einvoice-matbao' ),
 			default                                   => $outcome,

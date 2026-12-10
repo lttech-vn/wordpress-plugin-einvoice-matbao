@@ -49,6 +49,7 @@ final class InvoiceAdminListRestTest extends SettingsRestTestCase {
 			'detail' => array( 'GET', '/invoices/1' ),
 			'check'  => array( 'POST', '/invoices/1/check' ),
 			'resend' => array( 'POST', '/invoices/1/resend' ),
+			'update' => array( 'POST', '/invoices/1/update-draft' ),
 		);
 	}
 
