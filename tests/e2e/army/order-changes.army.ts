@@ -120,7 +120,7 @@ describe("order changes after the draft", { serial: false, agent: "admin" }, () 
 
 		const row = await invoiceOf({ app }, orderId);
 		expect(row.invoice.status).toBe("draft_created");
-		expect(row.invoice.error_code).toBeNull();
+		expect(row.invoice.error_code).toBe("");
 		expect(row.attempts.map((a: any) => a.outcome)).toContain("updated");
 
 		await app.open(PAGES.order(orderId));

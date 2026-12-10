@@ -353,9 +353,6 @@ add_action(
 			'/credentials/restore',
 			static function (): array {
 				( new \LTTech\EinvoiceMatbao\CredentialStore() )->save_matbao( new \LTTech\EinvoiceMatbao\Matbao\MatbaoCredentials( 'demo', '0000000000', 'e2e', 'e2e-fake' ) );
-				if ( null !== $request->get_param( 'auto_update_draft' ) ) {
-					$settings->save_auto_update_draft( (bool) $request->get_param( 'auto_update_draft' ) );
-				}
 				delete_transient( 'einvoice_matbao_templates' );
 				return array( 'ok' => true );
 			}
@@ -476,6 +473,9 @@ add_action(
 				}
 				if ( null !== $request->get_param( 'unit' ) ) {
 					$settings->save_default_unit( (string) $request->get_param( 'unit' ) );
+				}
+				if ( null !== $request->get_param( 'auto_update_draft' ) ) {
+					$settings->save_auto_update_draft( (bool) $request->get_param( 'auto_update_draft' ) );
 				}
 				$tax_map = $request->get_param( 'tax_map' );
 				if ( is_array( $tax_map ) ) {
