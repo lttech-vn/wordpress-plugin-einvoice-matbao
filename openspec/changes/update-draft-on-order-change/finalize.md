@@ -16,7 +16,7 @@
 - **Branch**: `spec/update-draft-on-order-change`
 - **Base branch**: `main`
 - **Final state**: `pr-updated`
-- **PR URL**: `N/A (pending: no PR existed at push time; see PR comment)`
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/74`
 
 ---
 
@@ -29,7 +29,7 @@
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)`
+- **PR comment status**: `posted`
 
 ---
 
@@ -50,10 +50,11 @@
 ## Deviations from the finalize instruction
 
 - The `gh` account active at the start was `ttdua`, which has read-only access to `lttech-vn/wordpress-plugin-einvoice-matbao`; switched to `naicoi92` (push access) with `gh auth switch` per the project AGENTS.md. No remote or token was changed.
+- No PR existed after the push; the user chose to open one, so PR #74 was created with `gh pr create` (title `feat(invoices): update draft invoice when the order changes after the draft`) and the code-reviewer orientation comment was posted on it.
 - Worktree removal used Worktrunk (`wt remove`) as the project AGENTS.md requires, instead of `git worktree remove`. The branch was then deleted with `git branch -d` after confirming it was contained in the feature branch.
 
 ---
 
 ## Next step
 
-Open a PR from `spec/update-draft-on-order-change` into `main` (code review), and wait for approval. After approval, run `/opsx-archive` on this feature branch (commits land here), push the archive commits to update the PR, then merge the PR; that single merge lands implementation + archive into main.
+Wait for code review on PR #74. After approval, run `/opsx-archive` on this feature branch (commits land here), push the archive commits to update the PR, then merge the PR; that single merge lands implementation + archive into main.
