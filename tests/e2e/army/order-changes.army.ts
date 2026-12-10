@@ -1,9 +1,10 @@
 import { test, describe, beforeEach } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { PAGES, completedOrder, fake, invoiceOf, lines, resetWorld, script, seam, sentCount, signInAdmin, waitForStatus } from "./support.ts";
+import { PAGES, completedOrder, errorNotice, fake, invoiceOf, lines, okNotice, openOnlyInvoice, resetWorld, script, seam, sentCount, signInAdmin, waitForStatus } from "./support.ts";
 
-// Stories 11, 12, 27: changing an order after the draft only warns (the draft is never updated or recreated);
-// before the draft an administrator's buyer edit re-captures the snapshot.
+// Stories 11, 12, 27: changing an order after the draft only warns while the automatic update is off (the default);
+// with it on, or through the "Cập nhật nháp" button, the draft is overwritten on Mat Bao (KTraMTChieuTrung=2) unless
+// it is no longer a draft. Before the draft an administrator's buyer edit re-captures the snapshot.
 
 const sent = sentCount;
 
@@ -97,5 +98,75 @@ describe("order changes after the draft", { serial: false, agent: "admin" }, () 
 		const row = await invoiceOf({ app }, Number(order.id));
 		expect(row.invoice.status).toBe("stopped");
 		expect(await sent()).toBe(0);
+	});
+
+	test("with the automatic update on, a buyer change overwrites the draft and leaves no warning", async ({ app, screen, browser }) => {
+		await seam({ app }, "/settings", { auto_update_draft: true });
+		const orderId = await completedOrder({ app });
+		await waitForStatus({ app }, orderId, "draft_created");
+
+		await seam({ app }, `/edit/${orderId}`, { billing: { first_name: "Trần", last_name: "Thị Khác" } });
+		await seam({ app }, "/run-queue", {}); // the update runs as a queued Action Scheduler action
+		for (let i = 0; i < 20 && (await sent()) < 2; i++) await new Promise((r) => setTimeout(r, 250));
+
+		const bodies = (await fake("requests?endpoint=create-invoice")).map((r: any) => r.body[0]);
+		expect(bodies.length).toBe(2);
+		expect(bodies[0].KTraMTChieuTrung).toBe(1);
+		expect(bodies[1].KTraMTChieuTrung).toBe(2);
+		expect(bodies[1].MaTraCuu).toBeUndefined();
+		expect(String(bodies[1].NMua_Ten)).toContain("Khác");
+		expect((await fake("invoices")).length).toBe(1); // overwritten in place, not a second invoice
+		expect((await fake("invoices"))[0].nMua_Ten).toContain("Khác");
+
+		const row = await invoiceOf({ app }, orderId);
+		expect(row.invoice.status).toBe("draft_created");
+		expect(row.invoice.error_code).toBeNull();
+		expect(row.attempts.map((a: any) => a.outcome)).toContain("updated");
+
+		await app.open(PAGES.order(orderId));
+		await expect(screen.getByText("đã được cập nhật đè bằng thông tin hiện tại của đơn hàng", { exact: false }).first()).toBeVisible();
+		await expect(browser.locator("[data-einv-error-code]")).toHaveCount(0);
+	});
+
+	test("the Cập nhật nháp button overwrites the draft and the history shows it", async ({ app, screen, browser }) => {
+		const orderId = await completedOrder({ app });
+		await waitForStatus({ app }, orderId, "draft_created");
+		await seam({ app }, `/edit/${orderId}`, { billing: { first_name: "Trần", last_name: "Thị Khác" } }); // switch off: only a warning
+		expect(await sent()).toBe(1);
+
+		await app.open(PAGES.invoices);
+		await openOnlyInvoice(screen);
+		const off = await browser.onDialog("accept");
+		await screen.getByRole("button", "Cập nhật nháp").tap();
+		await expect(okNotice(screen)).toContainText("Đã cập nhật đè hóa đơn nháp");
+		await off();
+
+		const bodies = (await fake("requests?endpoint=create-invoice")).map((r: any) => r.body[0]);
+		expect(bodies.length).toBe(2);
+		expect(bodies[1].KTraMTChieuTrung).toBe(2);
+		const invoiceId = (await invoiceOf({ app }, orderId)).invoice.id;
+		await app.open(`${PAGES.invoices}&invoice=${invoiceId}`);
+		await expect(browser.locator("[data-einv-invoice-detail]")).toContainText("Đã cập nhật nháp");
+		await expect(browser.locator("[data-einv-error-code]")).toHaveCount(0); // the earlier warning is cleared
+	});
+
+	test("the button refuses an invoice Mat Bao already issued and records order_changed_after_issue", async ({ app, screen, browser }) => {
+		const orderId = await completedOrder({ app });
+		const done = await waitForStatus({ app }, orderId, "draft_created");
+		await fake("seed", { mtChieu: done.invoice.reference, maTThaiHDon: 4, tenTThaiHDon: "Đã cấp mã", shDon: 1234, mccqt: "E2EMCCQT0001", maLoaiHDon: 2 });
+
+		await app.open(PAGES.invoices);
+		await openOnlyInvoice(screen);
+		const off = await browser.onDialog("accept");
+		await screen.getByRole("button", "Cập nhật nháp").tap();
+		await expect(errorNotice(screen)).toContainText("không còn là nháp");
+		await off();
+
+		expect(await sent()).toBe(1); // nothing was overwritten
+		const row = await invoiceOf({ app }, orderId);
+		expect(row.invoice.status).toBe("draft_created");
+		expect(row.invoice.error_code).toBe("order_changed_after_issue");
+		await app.open(`${PAGES.invoices}&invoice=${row.invoice.id}`);
+		await expect(browser.locator("[data-einv-invoice-detail][data-einv-error-code='order_changed_after_issue']")).toBeVisible();
 	});
 });

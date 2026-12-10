@@ -353,6 +353,9 @@ add_action(
 			'/credentials/restore',
 			static function (): array {
 				( new \LTTech\EinvoiceMatbao\CredentialStore() )->save_matbao( new \LTTech\EinvoiceMatbao\Matbao\MatbaoCredentials( 'demo', '0000000000', 'e2e', 'e2e-fake' ) );
+				if ( null !== $request->get_param( 'auto_update_draft' ) ) {
+					$settings->save_auto_update_draft( (bool) $request->get_param( 'auto_update_draft' ) );
+				}
 				delete_transient( 'einvoice_matbao_templates' );
 				return array( 'ok' => true );
 			}
@@ -459,7 +462,7 @@ add_action(
 			}
 		);
 
-		// Sets plugin settings. Body: any of prefix (with walk_in), template (form and series), unit, tax_map ({ group: rate names }, replaces the table).
+		// Sets plugin settings. Body: any of prefix (with walk_in), template (form and series), unit, tax_map ({ group: rate names }, replaces the table), auto_update_draft (bool, the draft-update switch; resetWorld leaves it off).
 		$route(
 			'/settings',
 			static function ( WP_REST_Request $request ): array {
