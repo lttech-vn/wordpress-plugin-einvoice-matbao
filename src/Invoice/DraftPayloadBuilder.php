@@ -37,6 +37,12 @@ final class DraftPayloadBuilder {
 	/** `DVTTe` for VND. */
 	private const CURRENCY_VND = 704;
 
+	/** `KTraMTChieuTrung` of a create: refuse when the `MTChieu` already exists. */
+	public const DUPLICATE_SKIP = 1;
+
+	/** `KTraMTChieuTrung` of an overwrite: replace the existing draft with the same `MTChieu`. */
+	public const DUPLICATE_OVERWRITE = 2;
+
 	/** `TChat` of a goods/service line. */
 	private const LINE_KIND_GOODS = 1;
 
@@ -61,9 +67,10 @@ final class DraftPayloadBuilder {
 	 * @param array<string, string>               $buyer      `NMua_*` fields from the buyer snapshot.
 	 * @param array{form: string, series: string} $template   `KHMSHDon` and `KHHDon`.
 	 * @param \DateTimeImmutable                  $issued_on  `NLap`: the day the draft is sent.
+	 * @param int                                 $duplicate_mode `KTraMTChieuTrung`: `DUPLICATE_SKIP` for a create, `DUPLICATE_OVERWRITE` for an overwrite.
 	 * @throws InvoiceDataError When the order cannot be invoiced as stored.
 	 */
-	public function build( WC_Order $order, string $reference, array $buyer, array $template, \DateTimeImmutable $issued_on ): DraftPayload {
+	public function build( WC_Order $order, string $reference, array $buyer, array $template, \DateTimeImmutable $issued_on, int $duplicate_mode = self::DUPLICATE_SKIP ): DraftPayload {
 		if ( 'VND' !== $order->get_currency() ) {
 			/* translators: %s: order currency code. */
 			self::fail( InvoiceErrorCode::CURRENCY_NOT_VND, sprintf( __( 'Đơn hàng dùng tiền tệ %s; chỉ hỗ trợ VND.', 'einvoice-matbao' ), $order->get_currency() ) );
@@ -111,7 +118,7 @@ final class DraftPayloadBuilder {
 			'KHHDon'           => $template['series'],
 			'NLap'             => $issued_on->format( 'Y-m-d' ) . 'T00:00:00',
 			'LoaiHDon'         => 0,
-			'KTraMTChieuTrung' => 1,
+			'KTraMTChieuTrung' => $duplicate_mode,
 			'TCHDon'           => 0,
 			'LoaiTraHang'      => 0,
 			'DVTTe'            => self::CURRENCY_VND,
