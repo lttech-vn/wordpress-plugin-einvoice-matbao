@@ -29,7 +29,7 @@
 | Hook `einvoice_matbao_draft_updated` | new | `do_action( 'einvoice_matbao_draft_updated', InvoiceRecord $invoice )`, một lần mỗi lần ghi đè thành công | public |
 | Action Scheduler action `einvoice_matbao_update_draft` | new | args `array( int $order_id )`, group `einvoice-matbao`, unique | public |
 | Attempt outcome | modified | thêm giá trị `updated`, `update_failed` (cột text tự do, không schema) | no |
-| REST `POST /settings/draft-update` | new | param `auto_update_draft` (`'1'`/`'0'`) → HTML fragment | public |
+| REST `POST /settings/draft-update` | new | param `auto_update_draft` (`'1'` bật, thiếu hoặc khác `'1'` là tắt) → HTML fragment | public |
 | REST `POST /invoices/{id}/update-draft` | new | param `confirm=1` → HTML fragment; 409 khi không đủ điều kiện hoặc thua đua | public |
 
 Thứ tự quan trọng trong `DraftUpdater::update()`: lấy `OrderState::encode()` trước khi dựng payload; khi tới bước quyết định (thành công, từ chối, không còn là nháp) thay `order_state` bằng giá trị đó qua `replace_order_state()` (CAS); chỉ truyền `matbao_invoice_id` cho `update_status` khi khác giá trị đã lưu (nếu không các cột trạng thái Mắt Bão bị reset).
