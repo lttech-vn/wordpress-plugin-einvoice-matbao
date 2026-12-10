@@ -28,6 +28,13 @@ final class InvoiceRepository {
 	/** An update lock older than this belongs to a runner that died. */
 	private const UPDATE_LOCK_SECONDS = 5 * MINUTE_IN_SECONDS;
 
+	/**
+	 * Values (`<unix time>:<token>`) of the update locks this instance holds, by invoice row ID.
+	 *
+	 * @var array<int, string>
+	 */
+	private array $update_locks = array();
+
 	/** Columns holding what was read from Mat Bao; cleared when the invoice gets another Mat Bao invoice ID. */
 	private const MATBAO_STATUS_COLUMNS = array(
 		'matbao_status',
@@ -261,9 +268,13 @@ final class InvoiceRepository {
 
 	/**
 	 * Takes the update lock of an invoice: a row in the options table, inserted with `INSERT IGNORE`
-	 * so of two concurrent callers exactly one wins. A lock older than UPDATE_LOCK_SECONDS belongs to
-	 * a runner that died; it is removed with a conditional `DELETE` (only one taker can remove it),
-	 * the attempts that runner left open are closed as `abandoned`, and the lock is taken again.
+	 * so of two concurrent callers exactly one wins. Its value is `<unix time>:<owner token>`; the
+	 * token stays on this instance so release_update() only removes a lock this instance holds.
+	 *
+	 * A lock older than UPDATE_LOCK_SECONDS belongs to a runner that died; it is removed with a
+	 * conditional `DELETE` and taken again. Only once this call holds the new lock are the attempts
+	 * the dead runner left open closed as `abandoned`: a runner that took the lock in between owns
+	 * its open attempt, and losing the second insert closes nothing.
 	 *
 	 * @param int $invoice_id Invoice row ID.
 	 * @return bool Whether this call holds the lock.
@@ -272,7 +283,7 @@ final class InvoiceRepository {
 		if ( $this->insert_update_lock( $invoice_id ) ) {
 			return true;
 		}
-		if ( ! $this->remove_stale_update_lock( $invoice_id ) ) {
+		if ( ! $this->remove_stale_update_lock( $invoice_id ) || ! $this->insert_update_lock( $invoice_id ) ) {
 			return false;
 		}
 
@@ -282,19 +293,26 @@ final class InvoiceRepository {
 			}
 		}
 
-		return $this->insert_update_lock( $invoice_id );
+		return true;
 	}
 
 	/**
-	 * Releases the update lock of an invoice.
+	 * Releases the update lock of an invoice, only when it is still the one this instance took: a
+	 * runner that overran the stale window must not remove the lock of the runner that took over.
 	 *
 	 * @param int $invoice_id Invoice row ID.
 	 */
 	public function release_update( int $invoice_id ): void {
 		global $wpdb;
 
-		$sql = 'DELETE FROM %i WHERE option_name = %s';
-		$this->traced( $sql, array( $wpdb->options ), fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ) ) ) );
+		$value = $this->update_locks[ $invoice_id ] ?? null;
+		if ( null === $value ) {
+			return;
+		}
+		unset( $this->update_locks[ $invoice_id ] );
+
+		$sql = 'DELETE FROM %i WHERE option_name = %s AND option_value = %s';
+		$this->traced( $sql, array( $wpdb->options ), fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ), $value ) ) );
 	}
 
 	/**
@@ -329,18 +347,25 @@ final class InvoiceRepository {
 	 *
 	 * @param int $invoice_id Invoice row ID.
 	 * @return bool Whether this call inserted it.
+	 * @phpstan-impure Writes the lock row; a second call may answer differently.
 	 */
 	private function insert_update_lock( int $invoice_id ): bool {
 		global $wpdb;
 
+		$value    = time() . ':' . wp_generate_password( 12, false );
 		$sql      = 'INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, %s)';
 		$inserted = $this->traced(
 			$sql,
 			array( $wpdb->options ),
-			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ), (string) time(), 'no' ) )
+			fn(): mixed => $wpdb->query( $wpdb->prepare( $sql, $wpdb->options, self::update_lock_name( $invoice_id ), $value, 'no' ) )
 		);
+		if ( 1 !== $inserted ) {
+			return false;
+		}
 
-		return 1 === $inserted;
+		$this->update_locks[ $invoice_id ] = $value;
+
+		return true;
 	}
 
 	/**
@@ -348,12 +373,13 @@ final class InvoiceRepository {
 	 *
 	 * @param int $invoice_id Invoice row ID.
 	 * @return bool Whether this call removed a stale lock.
+	 * @phpstan-impure Deletes the lock row.
 	 */
 	private function remove_stale_update_lock( int $invoice_id ): bool {
 		global $wpdb;
 
-		// The value is a unix timestamp; CAST keeps the comparison numeric.
-		$sql     = 'DELETE FROM %i WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d';
+		// The value is `<unix time>:<token>`; only the timestamp part is compared, as a number.
+		$sql     = "DELETE FROM %i WHERE option_name = %s AND CAST(SUBSTRING_INDEX(option_value, ':', 1) AS UNSIGNED) < %d";
 		$deleted = $this->traced(
 			$sql,
 			array( $wpdb->options ),

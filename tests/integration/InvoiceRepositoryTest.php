@@ -400,10 +400,10 @@ final class InvoiceRepositoryTest extends WP_UnitTestCase {
 		$closed     = $repository->start_attempt( $id );
 		$repository->finish_attempt( $closed, 'updated' );
 		$this->assertTrue( $repository->claim_update( $id ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- ages the lock row on purpose.
-		$wpdb->update( $wpdb->options, array( 'option_value' => (string) ( time() - 301 ) ), array( 'option_name' => 'einvoice_matbao_update_lock_' . $id ) );
+		$this->age_lock( $id, 301 );
 
-		$this->assertTrue( $repository->claim_update( $id ) );
+		$taker = new InvoiceRepository();
+		$this->assertTrue( $taker->claim_update( $id ) );
 		$this->assertFalse( $repository->claim_update( $id ), 'The new lock is fresh.' );
 		$outcomes = array_column( $repository->attempts( $id ), 'outcome', 'id' );
 		$this->assertSame( 'abandoned', $outcomes[ $open ] );
@@ -417,12 +417,72 @@ final class InvoiceRepositoryTest extends WP_UnitTestCase {
 		$id         = $this->draft( 9304 );
 		$open       = $repository->start_attempt( $id );
 		$this->assertTrue( $repository->claim_update( $id ) );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- ages the lock row on purpose.
-		$wpdb->update( $wpdb->options, array( 'option_value' => (string) ( time() - 290 ) ), array( 'option_name' => 'einvoice_matbao_update_lock_' . $id ) );
+		$this->age_lock( $id, 290 );
 
-		$this->assertFalse( $repository->claim_update( $id ) );
+		$this->assertFalse( ( new InvoiceRepository() )->claim_update( $id ) );
 		$this->assertNull( $repository->attempts( $id )[0]['outcome'], 'The running attempt is left alone.' );
 		$this->assertSame( $open, (int) $repository->attempts( $id )[0]['id'] );
+	}
+
+	public function test_stale_lock_lost_to_another_taker_closes_nothing(): void {
+		global $wpdb;
+
+		$id   = $this->draft( 9306 );
+		$open = ( new InvoiceRepository() )->start_attempt( $id );
+		$this->assertTrue( ( new InvoiceRepository() )->claim_update( $id ) );
+		$this->age_lock( $id, 301 );
+		$name = 'einvoice_matbao_update_lock_' . $id;
+
+		// Another runner inserts its lock between the stale DELETE and this call's second INSERT.
+		$race = new \stdClass();
+		$hook = static function ( string $query ) use ( $wpdb, $name, $race ): string {
+			if ( isset( $race->done ) || ! str_contains( $query, $name ) ) {
+				return $query;
+			}
+			if ( str_starts_with( $query, 'DELETE' ) ) {
+				$race->deleted = true;
+			} elseif ( isset( $race->deleted ) && str_starts_with( $query, 'INSERT IGNORE' ) ) {
+				$race->done = true;
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- simulates the concurrent taker.
+				$wpdb->insert(
+					$wpdb->options,
+					array(
+						'option_name'  => $name,
+						'option_value' => time() . ':other',
+						'autoload'     => 'no',
+					)
+				);
+			}
+
+			return $query;
+		};
+		add_filter( 'query', $hook );
+		try {
+			$claimed = ( new InvoiceRepository() )->claim_update( $id );
+		} finally {
+			remove_filter( 'query', $hook );
+		}
+
+		$this->assertTrue( isset( $race->done ), 'The race was simulated.' );
+		$this->assertFalse( $claimed );
+		$this->assertNull( ( new InvoiceRepository() )->attempts( $id )[0]['outcome'], 'The winner\'s attempt is left alone.' );
+		$this->assertSame( $open, (int) ( new InvoiceRepository() )->attempts( $id )[0]['id'] );
+	}
+
+	public function test_release_only_removes_the_lock_this_instance_holds(): void {
+		$id      = $this->draft( 9307 );
+		$overrun = new InvoiceRepository();
+		$this->assertTrue( $overrun->claim_update( $id ) );
+		$this->age_lock( $id, 301 );
+		$taker = new InvoiceRepository();
+		$this->assertTrue( $taker->claim_update( $id ) );
+
+		$overrun->release_update( $id );
+		( new InvoiceRepository() )->release_update( $id );
+
+		$this->assertFalse( ( new InvoiceRepository() )->claim_update( $id ), 'The taker still holds the lock.' );
+		$taker->release_update( $id );
+		$this->assertTrue( ( new InvoiceRepository() )->claim_update( $id ) );
 	}
 
 	public function test_record_warning_keeps_status_and_starts_an_alert_cycle(): void {
@@ -442,6 +502,24 @@ final class InvoiceRepositoryTest extends WP_UnitTestCase {
 		$this->assertSame( $before->matbao_invoice_id, $after->matbao_invoice_id );
 		$this->assertSame( $before->matbao_status, $after->matbao_status );
 		$this->assertSame( $before->retry_cycle_start, $after->retry_cycle_start );
+	}
+
+	/**
+	 * Moves the timestamp of an invoice's update lock back, keeping its owner token.
+	 *
+	 * @param int $invoice_id Invoice row ID.
+	 * @param int $seconds    Age in seconds.
+	 */
+	private function age_lock( int $invoice_id, int $seconds ): void {
+		global $wpdb;
+
+		$name = 'einvoice_matbao_update_lock_' . $invoice_id;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- reads the raw lock row.
+		$value = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT option_value FROM %i WHERE option_name = %s', $wpdb->options, $name ) );
+		$this->assertMatchesRegularExpression( '/^\d+:\S+$/', $value );
+		$token = substr( $value, (int) strpos( $value, ':' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- ages the lock row on purpose.
+		$wpdb->update( $wpdb->options, array( 'option_value' => ( time() - $seconds ) . $token ), array( 'option_name' => $name ) );
 	}
 
 	/**

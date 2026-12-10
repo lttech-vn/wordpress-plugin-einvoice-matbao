@@ -62,17 +62,11 @@ final class DraftUpdateRecorder {
 	public function success( InvoiceRecord $invoice, int $attempt, array $fields, string $state, ?TaxTotalMismatch $tax_mismatch ): void {
 		$this->repository->finish_attempt( $attempt, self::OUTCOME_UPDATED, null, null, null, __( 'Đã cập nhật đè hóa đơn nháp bằng thông tin hiện tại của đơn hàng.', 'einvoice-matbao' ) );
 
-		$warning = null === $tax_mismatch ? array() : array(
-			'error_code' => InvoiceErrorCode::TAX_TOTAL_MISMATCH->value,
-			'error_kind' => InvoiceErrorCode::TAX_TOTAL_MISMATCH->kind()->value,
-		);
-		$this->repository->update_status(
-			$invoice->id,
-			InvoiceStatus::DRAFT_CREATED,
-			null === $tax_mismatch ? '' : $tax_mismatch->reason(),
-			array_merge( $warning, $fields ),
-			InvoiceStatus::DRAFT_CREATED
-		);
+		$this->repository->update_status( $invoice->id, InvoiceStatus::DRAFT_CREATED, '', $fields, InvoiceStatus::DRAFT_CREATED );
+		if ( null !== $tax_mismatch ) {
+			// A new alert cycle: the same warning after an earlier overwrite must alert again.
+			$this->repository->record_warning( $invoice->id, InvoiceErrorCode::TAX_TOTAL_MISMATCH, $tax_mismatch->reason() );
+		}
 		$this->remember_state( $invoice, $state );
 
 		$this->add_note( $invoice, __( 'Hóa đơn nháp trên Mắt Bão đã được cập nhật đè bằng thông tin hiện tại của đơn hàng (dòng hàng, số tiền, người mua). Mọi chỉnh sửa tay trước đó trên nháp đã bị thay thế.', 'einvoice-matbao' ) );

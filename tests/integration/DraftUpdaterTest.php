@@ -424,7 +424,9 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 	}
 
 	public function test_rejection_records_draft_update_failed(): void {
-		$order  = $this->drafted_order();
+		$order = $this->fresh( $this->drafted_order() );
+		$order->set_billing_phone( '0900000002' );
+		$order->save();
 		$before = $this->invoice_of( $order );
 		$this->fake_lookup_found( self::DRAFT_ID );
 		$this->fake_create_rejected( 304, 'Hóa đơn đã ký, không thể ghi đè' );
@@ -442,6 +444,46 @@ final class DraftUpdaterTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( ( $before?->alert_cycle ?? 0 ) + 2, $invoice->alert_cycle, 'Each failure starts an alert cycle.' );
 		$this->assertSame( array( 'draft_update_failed', 'draft_update_failed' ), $this->hooks->codes );
 		$this->assertCount( 0, $this->hooks->updated );
+		// By design: stored before the call, so it stays ahead of the unchanged draft after a definite
+		// rejection; the failure is visible and the order state was recorded.
+		$this->assertSame( '0900000002', ( new BuyerSnapshotter() )->load( $this->fresh( $order ) )?->fields['NMua_SDThoai'] );
+		$this->assertSame( OrderState::encode( $this->fresh( $order ) ), $this->invoice_of( $order )?->order_state );
+	}
+
+	public function test_lookup_failure_records_update_failed_without_create(): void {
+		$order = $this->drafted_order();
+		$this->http->respond_json( self::LOOKUP_ROUTE, 500, array() );
+
+		$this->assertSame( DraftUpdateResult::FAILED, $this->update( $order ) );
+
+		$this->assertCount( 1, $this->sent_invoices(), 'No overwrite.' );
+		$invoice = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice?->status );
+		$this->assertSame( 'draft_update_failed', $invoice->error_code );
+		$this->assertStringContainsString( 'không tra cứu được', $invoice->status_reason );
+		$this->assertSame( array( 'update_failed' ), $this->update_outcomes( $invoice ) );
+		$attempts = $this->attempts_of( $invoice );
+		$this->assertSame( 500, (int) end( $attempts )['http_status'] );
+		$this->assertSame( array( 'draft_update_failed' ), $this->hooks->codes );
+	}
+
+	public function test_tax_mismatch_on_overwrite_is_warned_with_a_new_alert_cycle(): void {
+		$order = $this->drafted_order();
+		$order = $this->fresh( $order );
+		$order->set_cart_tax( (string) ( (float) $order->get_cart_tax() + 1 ) );
+		$order->save();
+		$before = $this->invoice_of( $order );
+		$this->fake_lookup_found( self::DRAFT_ID );
+
+		$this->assertSame( DraftUpdateResult::UPDATED, $this->update( $order ) );
+		$this->assertSame( DraftUpdateResult::UPDATED, $this->update( $order ) );
+
+		$invoice = $this->invoice_of( $order );
+		$this->assertSame( InvoiceStatus::DRAFT_CREATED, $invoice?->status );
+		$this->assertSame( 'tax_total_mismatch', $invoice->error_code );
+		$this->assertSame( ( $before?->alert_cycle ?? 0 ) + 2, $invoice->alert_cycle, 'Each overwrite starts an alert cycle.' );
+		$this->assertSame( array( 'tax_total_mismatch', 'tax_total_mismatch' ), $this->hooks->codes, 'Once per overwrite.' );
+		$this->assertCount( 2, $this->hooks->updated );
 	}
 
 	public function test_timeout_records_draft_update_failed_without_retry(): void {

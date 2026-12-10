@@ -173,7 +173,10 @@ final class DraftUpdater {
 	 * @param string        $state    Order state the payload was built from.
 	 */
 	private function send( MatbaoClient $client, InvoiceRecord $invoice, WC_Order $order, int $attempt, DraftPayload $payload, BuyerSnapshot $snapshot, string $state ): DraftUpdateResult {
-		// Stored before the call: once it is sent, the draft on Mat Bao may carry this buyer.
+		// Stored before the call on purpose: once the request is sent the draft on Mat Bao may carry
+		// this buyer (a timeout cannot tell), and the next update recaptures it anyway. After a definite
+		// rejection the snapshot is ahead of the unchanged draft; that is accepted because the failure
+		// records the order state and stays visible as `draft_update_failed` until an update succeeds.
 		$this->snapshotter->store( $order, $snapshot );
 
 		try {
