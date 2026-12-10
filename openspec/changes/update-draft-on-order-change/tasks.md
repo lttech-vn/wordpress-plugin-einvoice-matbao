@@ -24,8 +24,8 @@ Blocked by: 1, 2
 
 Blocked by: 1, 3
 
-- [ ] 4.1 `OrderChangeWatcher::warn()` và `check_after_draft()` xếp tác vụ Action Scheduler `einvoice_matbao_update_draft` (duy nhất cho mỗi đơn, nhóm `einvoice-matbao`) khi công tắc bật và khác biệt không gồm hoàn tiền; giữ cảnh báo và ghi chú cũ khi công tắc tắt, khi hoàn tiền hoặc khi không xếp được tác vụ.
-- [ ] 4.2 Đăng ký handler của tác vụ trong `DraftInvoiceWorkflow::register()` (hoặc nơi đăng ký action tương đương) gọi `DraftUpdater`; cập nhật `tests/integration/PostDraftOrderChangeTest.php` cho các scenario đã sửa của `order-change-handling` (công tắc tắt/bật, nhiều lần lưu, hoàn tiền, xếp tác vụ lỗi, sửa người mua lúc đang tạo, lần tự cập nhật thất bại không bị xếp lại khi đơn lưu lại mà không đổi).
+- [x] 4.1 `OrderChangeWatcher::warn()` và `check_after_draft()` xếp tác vụ Action Scheduler `einvoice_matbao_update_draft` (duy nhất cho mỗi đơn, nhóm `einvoice-matbao`) khi công tắc bật và khác biệt không gồm hoàn tiền; giữ cảnh báo và ghi chú cũ khi công tắc tắt, khi hoàn tiền hoặc khi không xếp được tác vụ.
+- [x] 4.2 Đăng ký handler của tác vụ trong `DraftInvoiceWorkflow::register()` (hoặc nơi đăng ký action tương đương) gọi `DraftUpdater`; cập nhật `tests/integration/PostDraftOrderChangeTest.php` cho các scenario đã sửa của `order-change-handling` (công tắc tắt/bật, nhiều lần lưu, hoàn tiền, xếp tác vụ lỗi, sửa người mua lúc đang tạo, lần tự cập nhật thất bại không bị xếp lại khi đơn lưu lại mà không đổi).
 
 ## 5. Nút cập nhật trong chi tiết hóa đơn
 
