@@ -39,5 +39,5 @@ Blocked by: 3
 
 Blocked by: 4, 5
 
-- [ ] 6.1 Cập nhật `docs/phat-trien.md`, `docs/discovery.md` (dòng 21 và 73) và README theo hành vi mới, bằng tiếng Việt.
-- [ ] 6.2 Thêm kịch bản e2e vào `tests/e2e/army/order-changes.army.ts` (bật công tắc, đổi người mua, nháp được cập nhật và có ghi chú; công tắc tắt thì chỉ cảnh báo; nút thủ công).
+- [x] 6.1 Cập nhật `docs/phat-trien.md`, `docs/discovery.md` (dòng 21 và 73) và README theo hành vi mới, bằng tiếng Việt.
+- [x] 6.2 Thêm kịch bản e2e vào `tests/e2e/army/order-changes.army.ts` (bật công tắc, đổi người mua, nháp được cập nhật và có ghi chú; công tắc tắt thì chỉ cảnh báo; nút thủ công).
