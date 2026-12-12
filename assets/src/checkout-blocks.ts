@@ -93,22 +93,44 @@ function InvoiceRequest({ checkoutExtensionData }: { checkoutExtensionData: { se
 
 	const shown = visibleErrors(errors, new Set(Object.keys(errors)), true);
 	const billingError = shown.billing_first_name ?? shown.billing_phone ?? shown.billing_email ?? shown.billing_address_1;
+	// Markup mirrors WooCommerce's RadioControl and CheckboxControl so their stylesheet applies.
 	const radio = (value: string, label: string, disabled = false) =>
 		h(
 			"label",
 			{ key: value, className: "wc-block-components-radio-control__option" },
-			h("input", { type: "radio", name: "einv_buyer_type", value, checked: values.type === value, disabled, onChange: () => set("type")(value) }),
-			h("span", null, label),
+			h("input", {
+				type: "radio",
+				className: "wc-block-components-radio-control__input",
+				name: "einv_buyer_type",
+				value,
+				checked: values.type === value,
+				disabled,
+				onChange: () => set("type")(value),
+			}),
+			h(
+				"div",
+				{ className: "wc-block-components-radio-control__option-layout" },
+				h("div", { className: "wc-block-components-radio-control__label-group" }, h("span", { className: "wc-block-components-radio-control__label" }, label)),
+			),
 		);
 
 	return h(
 		"div",
 		{ className: "einv-invoice-request" },
 		h(
-			"label",
+			"div",
 			{ className: "wc-block-components-checkbox" },
-			h("input", { type: "checkbox", className: "wc-block-components-checkbox__input", checked: requested, onChange: (e: any) => setRequested(e.target.checked) }),
-			h("span", { className: "wc-block-components-checkbox__label" }, __("Yêu cầu xuất hóa đơn", "einvoice-matbao")),
+			h(
+				"label",
+				null,
+				h("input", { type: "checkbox", className: "wc-block-components-checkbox__input", checked: requested, onChange: (e: any) => setRequested(e.target.checked) }),
+				h(
+					"svg",
+					{ className: "wc-block-components-checkbox__mark", "aria-hidden": "true", xmlns: "http://www.w3.org/2000/svg", viewBox: "0 0 24 20" },
+					h("path", { d: "M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" }),
+				),
+				h("span", { className: "wc-block-components-checkbox__label" }, __("Yêu cầu xuất hóa đơn", "einvoice-matbao")),
+			),
 		),
 		requested
 			? h(
@@ -118,8 +140,12 @@ function InvoiceRequest({ checkoutExtensionData }: { checkoutExtensionData: { se
 						"fieldset",
 						null,
 						h("legend", null, __("Xuất hóa đơn cho", "einvoice-matbao")),
-						radio("individual", __("Cá nhân", "einvoice-matbao"), !settings.encryptionAvailable),
-						radio("business", __("Doanh nghiệp", "einvoice-matbao")),
+						h(
+							"div",
+							{ className: "wc-block-components-radio-control" },
+							radio("individual", __("Cá nhân", "einvoice-matbao"), !settings.encryptionAvailable),
+							radio("business", __("Doanh nghiệp", "einvoice-matbao")),
+						),
 						!settings.encryptionAvailable ? h("small", null, __("Hiện cửa hàng chưa nhận được xuất hóa đơn cho cá nhân.", "einvoice-matbao")) : null,
 						shown.einv_buyer_type ? h("div", { className: "wc-block-components-validation-error", role: "alert" }, shown.einv_buyer_type) : null,
 					),
