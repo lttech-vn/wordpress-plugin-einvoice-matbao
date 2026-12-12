@@ -174,7 +174,7 @@ final class OrderBuyerRequestBox {
 			</fieldset>
 			<?php
 			self::text_field( 'einv_business_name', __( 'Tên doanh nghiệp', 'einvoice-matbao' ), BuyerType::BUSINESS, $stored['business_name'] ?? '', BuyerRules::MAX_BUSINESS_NAME );
-			self::text_field( 'einv_tax_code', __( 'Mã số thuế', 'einvoice-matbao' ), BuyerType::BUSINESS, $stored['tax_code'] ?? '', 14 );
+			self::text_field( 'einv_tax_code', __( 'Mã số thuế', 'einvoice-matbao' ), BuyerType::BUSINESS, $stored['tax_code'] ?? '', BuyerRules::MAX_TAX_CODE );
 			self::print_id_field( $stored['id_mask'] ?? '', $can_person );
 			?>
 			<div class="clear"></div>

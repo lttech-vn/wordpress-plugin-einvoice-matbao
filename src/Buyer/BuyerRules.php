@@ -29,6 +29,9 @@ final class BuyerRules {
 	/** `NMua_DCTDTu` maximum length. */
 	public const MAX_EMAIL = 50;
 
+	/** MST maximum length (`NMua_MST` allows 14). */
+	public const MAX_TAX_CODE = 14;
+
 	/** CCCD: exactly 12 digits (`NMua_CCCDan` allows 12). */
 	public const ID_NUMBER_PATTERN = '/^\d{12}$/';
 
