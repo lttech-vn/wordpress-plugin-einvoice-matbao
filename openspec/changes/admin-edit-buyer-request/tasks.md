@@ -9,10 +9,10 @@ Blocked by: none
 
 Blocked by: none
 
-- [ ] 2.1 Tạo `src/Buyer/BuyerRequestEdit.php`: dựng request mới từ dữ liệu form + billing của đơn + request đã lưu (giữ CCCD khi ô trống, không giải mã CCCD đã lưu), trả kết quả `unchanged` / `saved` (kèm request) / `cleared` / `invalid` (kèm khóa lỗi)
-- [ ] 2.2 So sánh request cũ/mới theo loại, tên doanh nghiệp, MST và việc CCCD đổi; không đổi thì `unchanged`
-- [ ] 2.3 Tạo nội dung ghi chú đơn từ request cũ/mới: loại trước/sau, tên trường đổi, CCCD chỉ mask; ghi chú bỏ yêu cầu
-- [ ] 2.4 Integration test `tests/integration/BuyerRequestEditTest.php` cho các nhánh: tạo mới, đổi loại, giữ/thay CCCD, cá nhân không CCCD, thiếu khóa mã hóa, MST sai, email billing thiếu, bỏ tick, không đổi, nội dung ghi chú không chứa MST/CCCD đầy đủ
+- [x] 2.1 Tạo `src/Buyer/BuyerRequestEdit.php`: dựng request mới từ dữ liệu form + billing của đơn + request đã lưu (giữ CCCD khi ô trống, không giải mã CCCD đã lưu), trả kết quả `unchanged` / `saved` (kèm request) / `cleared` / `invalid` (kèm khóa lỗi)
+- [x] 2.2 So sánh request cũ/mới theo loại, tên doanh nghiệp, MST và việc CCCD đổi; không đổi thì `unchanged`
+- [x] 2.3 Tạo nội dung ghi chú đơn từ request cũ/mới: loại trước/sau, tên trường đổi, CCCD chỉ mask; ghi chú bỏ yêu cầu
+- [x] 2.4 Integration test `tests/integration/BuyerRequestEditTest.php` cho các nhánh: tạo mới, đổi loại, giữ/thay CCCD, cá nhân không CCCD, thiếu khóa mã hóa, MST sai, email billing thiếu, bỏ tick, không đổi, nội dung ghi chú không chứa MST/CCCD đầy đủ
 
 ## 3. Order screen block, save and notice
 
