@@ -265,6 +265,10 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "einv-buyer-request-form") and @role="group" and @aria-label="Thông tin xuất hóa đơn"]' )->length );
 		// WooCommerce floats every field; a closing clear gives the group a box of its own.
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "einv-buyer-request-form")]/*[last()][self::div and @class="clear"]' )->length );
+		// WooCommerce stretches every .form-field input to 100% unless it carries the checkbox class.
+		foreach ( array( $this->input( $html, 'einv_request_invoice' ), $this->input( $html, 'einv_buyer_type', 'individual' ), $this->input( $html, 'einv_buyer_type', 'business' ) ) as $toggle ) {
+			$this->assertContains( 'checkbox', explode( ' ', $toggle->getAttribute( 'class' ) ) );
+		}
 		$this->assertStringNotContainsString( ' required', $html );
 		$this->assertStringNotContainsString( 'pattern=', $html );
 		$this->assertStringNotContainsString( 'minlength', $html );
