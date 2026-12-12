@@ -25,7 +25,7 @@ use WC_Order;
  * once and adds a note without personal data; the draft is never cancelled or created again, and an
  * accountant handles it by hand.
  * Before the draft exists and while no earlier attempt may have reached Mat Bao, an
- * administrator's buyer edit captures the snapshot again (validated first). Once an attempt may
+ * buyer edit by a user who can edit orders captures the snapshot again (validated first). Once an attempt may
  * have reached Mat Bao the run can adopt a draft that carries the old buyer, so the snapshot is
  * kept; the change is warned about as soon as the draft exists.
  *
@@ -219,8 +219,8 @@ final class OrderChangeWatcher {
 	}
 
 	/**
-	 * Before the draft exists: an administrator's buyer edit captures the snapshot again when no
-	 * earlier attempt may have reached Mat Bao. A buyer that no longer validates keeps the old
+	 * Before the draft exists: a buyer edit by a user who can edit orders captures the snapshot
+	 * again when no earlier attempt may have reached Mat Bao. A buyer that no longer validates keeps the old
 	 * snapshot, stops the pending send and alerts. Any other change only moves the remembered state.
 	 *
 	 * @param InvoiceRepository $repository Storage.
@@ -230,7 +230,7 @@ final class OrderChangeWatcher {
 	 */
 	private static function recapture_buyer( InvoiceRepository $repository, InvoiceRecord $invoice, WC_Order $order, string $current ): void {
 		$buyer_changed = OrderState::differences( $invoice->order_state, $current )['buyer'];
-		if ( ! $buyer_changed || ! current_user_can( 'manage_options' ) || $repository->may_have_been_created( $invoice ) ) {
+		if ( ! $buyer_changed || ! current_user_can( 'edit_shop_orders' ) || $repository->may_have_been_created( $invoice ) ) {
 			if ( ! $buyer_changed ) {
 				$repository->replace_order_state( $invoice->id, $invoice->order_state, $current );
 			}
