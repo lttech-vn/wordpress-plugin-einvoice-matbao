@@ -219,13 +219,19 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->submit( $order, $this->post_from_render( $order, $overrides ) );
 	}
 
-	private function notice( WC_Order $order, bool $on_order_screen = true ): string {
+	/**
+	 * Output of the notice hook on the order screen.
+	 *
+	 * @param WC_Order                   $order           Order.
+	 * @param bool                       $on_order_screen Whether the current screen is the order edit screen.
+	 * @param array<string, string>|null $query           Query string; defaults to the HPOS `id` of the order.
+	 */
+	private function notice( WC_Order $order, bool $on_order_screen = true, ?array $query = null ): string {
 		set_current_screen( 'dashboard' ); // OrderUtil requires an admin request.
 		if ( $on_order_screen ) {
 			set_current_screen( OrderUtil::get_order_admin_screen() );
 		}
-		$_GET['id']   = (string) $order->get_id();
-		$_GET['post'] = (string) $order->get_id();
+		$_GET = $query ?? array( 'id' => (string) $order->get_id() );
 		ob_start();
 		OrderBuyerRequestBox::print_notice();
 
@@ -561,6 +567,46 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( '', $this->notice( $order ) );
 	}
 
+	/**
+	 * Query strings of the legacy (posts) order screen.
+	 *
+	 * @return array<string, array{0: bool}>
+	 */
+	public static function legacy_queries(): array {
+		return array(
+			'post only'       => array( false ),
+			'id zero, post X' => array( true ),
+		);
+	}
+
+	/**
+	 * The legacy screen names the order in `post`.
+	 *
+	 * @dataProvider legacy_queries
+	 *
+	 * @param bool $with_zero_id Whether `id=0` is also present.
+	 */
+	public function test_notice_on_legacy_screen_reads_the_post_id( bool $with_zero_id ): void {
+		$this->login_as( 'shop_manager' );
+		$order = $this->order_with( null );
+		$this->submit_block( $order, array( 'einv_request_invoice' => '1' ) );
+		$query = array( 'post' => (string) $order->get_id() ) + ( $with_zero_id ? array( 'id' => '0' ) : array() );
+
+		$notice = $this->notice( $order, true, $query );
+
+		$this->assertStringContainsString( BuyerRules::messages()['type'], $notice );
+		$this->assertFalse( $this->errors_transient( $order ) );
+	}
+
+	public function test_notice_for_another_order_is_not_shown(): void {
+		$this->login_as( 'shop_manager' );
+		$order = $this->order_with( null );
+		$this->submit_block( $order, array( 'einv_request_invoice' => '1' ) );
+
+		$this->assertSame( '', $this->notice( $order, true, array( 'post' => (string) ( $order->get_id() + 1000 ) ) ) );
+		$this->assertNotFalse( $this->errors_transient( $order ) );
+	}
+
 	public function test_invalid_id_number_is_not_echoed(): void {
 		$this->with_encryption_key();
 		$this->login_as( 'shop_manager' );
@@ -606,7 +652,9 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 				'type'     => 'internal',
 			)
 		);
-		$text  = implode( ' ', array_map( static fn( $note ): string => $note->content, $notes ) );
+		$this->assertCount( 1, $notes, 'One note per change.' );
+		$this->assertSame( wp_get_current_user()->display_name, $notes[0]->added_by, 'The note records the editor.' );
+		$text = $notes[0]->content;
 		$this->assertStringContainsString( 'Mã số thuế', $text );
 		$this->assertStringNotContainsString( '0312345678', $text );
 		$this->assertStringNotContainsString( '0319999999', $text );
@@ -685,13 +733,13 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 
 	public function test_after_draft_with_auto_update_off_warns(): void {
 		$order    = $this->drafted_business_order();
-		$requests = count( $this->http->requests_to( self::CREATE_ROUTE ) );
+		$requests = count( $this->http->requests );
 
 		$this->submit_block( $order, array( 'einv_tax_code' => '0319999999' ) );
 		OrderChangeWatcher::flush();
 
 		$this->assertSame( array( 'order_buyer_changed' ), $this->attention->codes );
-		$this->assertCount( $requests, $this->http->requests_to( self::CREATE_ROUTE ) );
+		$this->assertCount( $requests, $this->http->requests, 'No Mat Bao request during the save.' );
 	}
 
 	public function test_saving_without_changes_after_draft_raises_no_warning(): void {
