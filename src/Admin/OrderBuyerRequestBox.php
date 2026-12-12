@@ -154,18 +154,18 @@ final class OrderBuyerRequestBox {
 			<?php wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD, false ); ?>
 			<p class="form-field form-field-wide">
 				<label>
-					<input type="checkbox" name="einv_request_invoice" value="1"<?php checked( null !== $stored ); ?> />
+					<input type="checkbox" class="checkbox" name="einv_request_invoice" value="1"<?php checked( null !== $stored ); ?> />
 					<?php esc_html_e( 'Yêu cầu xuất hóa đơn', 'einvoice-matbao' ); ?>
 				</label>
 			</p>
 			<fieldset class="form-field form-field-wide" data-einv-fields>
 				<legend><?php esc_html_e( 'Xuất hóa đơn cho', 'einvoice-matbao' ); ?></legend>
 				<label>
-					<input type="radio" name="einv_buyer_type" value="<?php echo esc_attr( BuyerType::INDIVIDUAL ); ?>"<?php checked( BuyerType::INDIVIDUAL, $type ); ?><?php disabled( ! $person_selectable ); ?> />
+					<input type="radio" class="checkbox" name="einv_buyer_type" value="<?php echo esc_attr( BuyerType::INDIVIDUAL ); ?>"<?php checked( BuyerType::INDIVIDUAL, $type ); ?><?php disabled( ! $person_selectable ); ?> />
 					<?php esc_html_e( 'Cá nhân', 'einvoice-matbao' ); ?>
 				</label>
 				<label>
-					<input type="radio" name="einv_buyer_type" value="<?php echo esc_attr( BuyerType::BUSINESS ); ?>"<?php checked( BuyerType::BUSINESS, $type ); ?> />
+					<input type="radio" class="checkbox" name="einv_buyer_type" value="<?php echo esc_attr( BuyerType::BUSINESS ); ?>"<?php checked( BuyerType::BUSINESS, $type ); ?> />
 					<?php esc_html_e( 'Doanh nghiệp', 'einvoice-matbao' ); ?>
 				</label>
 				<?php if ( ! $person_selectable ) : ?>

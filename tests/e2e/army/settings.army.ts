@@ -81,15 +81,17 @@ describe("settings page", { serial: false, agent: "admin" }, () => {
 		await expect(errorNotice(screen)).toContainText("Mắt Bão trả về lỗi.");
 	});
 
-	test("lists the VAT templates and saves the chosen one as the default", async ({ screen }) => {
+	test("lists the VAT templates and saves the chosen one as the default", async ({ screen, app }) => {
 		await fake("config", {
 			templates: [
 				{ thDon: "Hóa đơn giá trị gia tăng", khmshDon: "1", khhDon: "C26TAT", sLuong: 1000, cLai: 500 },
 				{ thDon: "Hóa đơn giá trị gia tăng", khmshDon: "1", khhDon: "C26TKK", sLuong: 1000, cLai: 20 },
 			],
 		});
-		await screen.getByRole("button", "Tải lại danh sách mẫu").tap();
-		await expect(screen.getByLabel("Mẫu số / ký hiệu")).toBeVisible();
+		// Reopen instead of pressing "Tải lại": the page already fetched the list on load, and a reload
+		// still in flight would swap in a new select (preselecting the stored template) after the pick.
+		await app.open(PAGES.settings);
+		await expect(screen.getByLabel("Mẫu số / ký hiệu")).toContainText("C26TKK");
 		await screen.getByLabel("Mẫu số / ký hiệu").selectOption({ value: "1|C26TKK" });
 		await screen.getByRole("button", "Lưu mẫu mặc định").tap();
 		await expect(okNotice(screen)).toContainText("Đã chọn mẫu mặc định 1 / C26TKK.");
