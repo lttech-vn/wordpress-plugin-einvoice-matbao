@@ -263,6 +263,8 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "edit_address") and contains(@class, "einv-buyer-request-form")]' )->length );
 		// A named group gives assistive tech (and e2e target keys) a label without the order number.
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "einv-buyer-request-form") and @role="group" and @aria-label="Thông tin xuất hóa đơn"]' )->length );
+		// WooCommerce floats every field; a closing clear gives the group a box of its own.
+		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "einv-buyer-request-form")]/*[last()][self::div and @class="clear"]' )->length );
 		$this->assertStringNotContainsString( ' required', $html );
 		$this->assertStringNotContainsString( 'pattern=', $html );
 		$this->assertStringNotContainsString( 'minlength', $html );

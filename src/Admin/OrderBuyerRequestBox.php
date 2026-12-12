@@ -177,6 +177,7 @@ final class OrderBuyerRequestBox {
 			self::text_field( 'einv_tax_code', __( 'Mã số thuế', 'einvoice-matbao' ), BuyerType::BUSINESS, $stored['tax_code'] ?? '', 14 );
 			self::print_id_field( $stored['id_mask'] ?? '', $can_person );
 			?>
+			<div class="clear"></div>
 		</div>
 		<?php
 	}
