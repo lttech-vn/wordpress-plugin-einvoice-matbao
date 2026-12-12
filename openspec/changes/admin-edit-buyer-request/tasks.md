@@ -36,5 +36,5 @@ Blocked by: 3
 
 Blocked by: 3, 4
 
-- [ ] 5.1 Thêm `tests/e2e/army/order-buyer-request.army.ts`: Shop Manager tạo yêu cầu doanh nghiệp cho đơn chưa hoàn thành, sửa MST, rồi hoàn thành và thấy MST mới trên payload hóa đơn giả lập; nhập MST sai thấy thông báo; CCCD chỉ hiện mask; lưu đơn vãng lai sau khi bấm Sửa billing không bị chặn
-- [ ] 5.2 Cập nhật `README.md`/`docs/` phần hướng dẫn nhân viên sửa thông tin xuất hóa đơn
+- [x] 5.1 Thêm `tests/e2e/army/order-buyer-request.army.ts`: Shop Manager tạo yêu cầu doanh nghiệp cho đơn chưa hoàn thành, sửa MST, rồi hoàn thành và thấy MST mới trên payload hóa đơn giả lập; nhập MST sai thấy thông báo; CCCD chỉ hiện mask; lưu đơn vãng lai sau khi bấm Sửa billing không bị chặn
+- [x] 5.2 Cập nhật `README.md`/`docs/` phần hướng dẫn nhân viên sửa thông tin xuất hóa đơn
