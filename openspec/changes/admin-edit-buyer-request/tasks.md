@@ -28,9 +28,9 @@ Blocked by: 1, 2
 
 Blocked by: 3
 
-- [ ] 4.1 Tạo `assets/src/admin-order-rules.ts` (logic thuần) và `assets/src/admin-order.ts` (listener DOM): ẩn/hiện trường theo tick và loại người mua trong khối; thêm script `build:admin-order` vào `package.json` và vào `build`
-- [ ] 4.2 Enqueue `assets/dist/admin-order.js` chỉ trên màn hình đơn (HPOS và post) từ `OrderBuyerRequestBox`
-- [ ] 4.3 Unit test bun `assets/src/admin-order-rules.test.ts` cho logic hiển thị thuần
+- [x] 4.1 Tạo `assets/src/admin-order-rules.ts` (logic thuần) và `assets/src/admin-order.ts` (listener DOM): ẩn/hiện trường theo tick và loại người mua trong khối; thêm script `build:admin-order` vào `package.json` và vào `build`
+- [x] 4.2 Enqueue `assets/dist/admin-order.js` chỉ trên màn hình đơn (HPOS và post) từ `OrderBuyerRequestBox`
+- [x] 4.3 Unit test bun `assets/src/admin-order-rules.test.ts` cho logic hiển thị thuần
 
 ## 5. End-to-end staff flow
 
