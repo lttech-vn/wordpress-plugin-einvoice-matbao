@@ -18,11 +18,11 @@ Blocked by: none
 
 Blocked by: 1, 2
 
-- [ ] 3.1 Tạo `src/Admin/OrderBuyerRequestBox.php`: render summary (`div.address`) và form (`div.edit_address`) ở `woocommerce_admin_order_data_after_billing_address`, marker + nonce, CCCD chỉ mask, "Cá nhân" vô hiệu khi không có khóa (trừ khi yêu cầu đã lưu là cá nhân: giữ chọn, chỉ vô hiệu ô CCCD mới), không dùng `required`
-- [ ] 3.2 Lưu ở `woocommerce_process_shop_order_meta` priority 45: kiểm marker, nonce, `edit_shop_orders`; nạp lại đơn, gọi `BuyerRequestEdit`, lưu/xóa meta + ghi chú nội bộ; chạy trong `HookGuard::run` với giá trị cần mask
-- [ ] 3.3 Lỗi: lưu khóa thông điệp vào transient theo user + order; `admin_notices` trên màn hình đơn đó hiển thị một lần rồi xóa
-- [ ] 3.4 Đăng ký trong nhánh admin của `src/Plugin.php`
-- [ ] 3.5 Integration test `tests/integration/OrderBuyerRequestBoxTest.php`: render (summary, form, mask, CCCD rỗng, đơn mới, không khóa), lưu qua `woocommerce_process_shop_order_meta` với `$_POST` (marker/nonce thiếu hoặc sai, shop manager, không đổi, lỗi + notice một lần), luồng hóa đơn (trước nháp dùng MST mới, hoàn thành và sửa cùng lần lưu, sau nháp cảnh báo khi công tắc tắt)
+- [x] 3.1 Tạo `src/Admin/OrderBuyerRequestBox.php`: render summary (`div.address`) và form (`div.edit_address`) ở `woocommerce_admin_order_data_after_billing_address`, marker + nonce, CCCD chỉ mask, "Cá nhân" vô hiệu khi không có khóa (trừ khi yêu cầu đã lưu là cá nhân: giữ chọn, chỉ vô hiệu ô CCCD mới), không dùng `required`
+- [x] 3.2 Lưu ở `woocommerce_process_shop_order_meta` priority 45: kiểm marker, nonce, `edit_shop_orders`; nạp lại đơn, gọi `BuyerRequestEdit`, lưu/xóa meta + ghi chú nội bộ; chạy trong `HookGuard::run` với giá trị cần mask
+- [x] 3.3 Lỗi: lưu khóa thông điệp vào transient theo user + order; `admin_notices` trên màn hình đơn đó hiển thị một lần rồi xóa
+- [x] 3.4 Đăng ký trong nhánh admin của `src/Plugin.php`
+- [x] 3.5 Integration test `tests/integration/OrderBuyerRequestBoxTest.php`: render (summary, form, mask, CCCD rỗng, đơn mới, không khóa), lưu qua `woocommerce_process_shop_order_meta` với `$_POST` (marker/nonce thiếu hoặc sai, shop manager, không đổi, lỗi + notice một lần), luồng hóa đơn (trước nháp dùng MST mới, hoàn thành và sửa cùng lần lưu, sau nháp cảnh báo khi công tắc tắt)
 
 ## 4. Admin order script
 
