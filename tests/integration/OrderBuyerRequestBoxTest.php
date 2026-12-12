@@ -261,6 +261,8 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->assertTrue( $this->input( $html, 'einv_request_invoice' )->hasAttribute( 'checked' ) );
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "address") and contains(@class, "einv-buyer-request-summary")]' )->length );
 		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "edit_address") and contains(@class, "einv-buyer-request-form")]' )->length );
+		// A named group gives assistive tech (and e2e target keys) a label without the order number.
+		$this->assertSame( 1, $this->xpath( $html )->query( '//div[contains(@class, "einv-buyer-request-form") and @role="group" and @aria-label="Thông tin xuất hóa đơn"]' )->length );
 		$this->assertStringNotContainsString( ' required', $html );
 		$this->assertStringNotContainsString( 'pattern=', $html );
 		$this->assertStringNotContainsString( 'minlength', $html );

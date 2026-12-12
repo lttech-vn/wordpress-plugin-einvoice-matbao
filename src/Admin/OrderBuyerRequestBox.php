@@ -149,7 +149,7 @@ final class OrderBuyerRequestBox {
 		$type              = $stored['type'] ?? '';
 		$person_selectable = $can_person || BuyerType::INDIVIDUAL === $type;
 		?>
-		<div class="edit_address einv-buyer-request-form">
+		<div class="edit_address einv-buyer-request-form" role="group" aria-label="<?php echo esc_attr__( 'Thông tin xuất hóa đơn', 'einvoice-matbao' ); ?>">
 			<input type="hidden" name="<?php echo esc_attr( self::MARKER ); ?>" value="1" />
 			<?php wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD, false ); ?>
 			<p class="form-field form-field-wide">
