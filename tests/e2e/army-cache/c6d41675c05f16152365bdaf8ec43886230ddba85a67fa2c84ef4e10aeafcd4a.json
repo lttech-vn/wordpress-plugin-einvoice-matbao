@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-12T09:41:09.068Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"0319999999\" into textbox \"Mã số thuế\" in \"Xuất hóa đơn cho\"",
+        "target": {
+          "role": "textbox",
+          "name": "Mã số thuế",
+          "within": "Xuất hóa đơn cho"
+        },
+        "value": "0319999999"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Update\" in \"Move to trash\"",
+        "target": {
+          "role": "button",
+          "name": "Update",
+          "within": "Move to trash"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "army/order-buyer-request.army.ts::staff%20edit%20the%20invoice%20request%20on%20the%20order%20screen::a%20shop%20manager%20creates%20a%20business%20request%2C%20corrects%20the%20tax%20code%20and%20the%20invoice%20carries%20it",
+      "targetId": "chromium",
+      "instructionDigest": "dcd8fef0d001706ebd8e0693637428b01671fc3a958e3549673cf0e33edccd72",
+      "paramsDigest": "c23555fd7ede018c837bd656a4c2d13ef4785c5915f23385f83fadb25ec7d6b1",
+      "callIndex": 0,
+      "agent": "admin"
+    },
+    "recordedBy": {
+      "provider": "e2e-text-agent.chat",
+      "model": "gpt-6-luna"
+    },
+    "summary": "Replaced the Billing tax code with 0319999999 and clicked Update. The order page reloaded showing “Order updated.” and the Billing summary now displays MST: 0319999999.",
+    "startPath": "/wp-admin/admin.php?page=wc-orders&action=edit&id=22",
+    "endPath": "/wp-admin/admin.php?page=wc-orders&action=edit&id=22",
+    "endAnchors": [
+      {
+        "text": "Đã cập nhật thông tin xuất hóa đơn (Doanh nghiệp → Doanh nghiệp): đổi Mã số thuế."
+      },
+      {
+        "text": "Nguyễn Văn Thử 3 Đường Thử Nghiệm Hồ Chí Minh"
+      },
+      {
+        "text": "Email address:"
+      },
+      {
+        "role": "link",
+        "name": "e2e-buyer@example.invalid"
+      },
+      {
+        "text": "Phone:"
+      },
+      {
+        "text": "Yêu cầu xuất hóa đơn:"
+      },
+      {
+        "role": "heading",
+        "name": "Billing Edit",
+        "text": "Billing"
+      },
+      {
+        "text": "Doanh nghiệp Công ty E2E MST: 0319999999"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Load billing address"
+      },
+      {
+        "text": "First name"
+      },
+      {
+        "role": "textbox",
+        "name": "First name",
+        "value": "Nguyễn"
+      },
+      {
+        "text": "Last name"
+      },
+      {
+        "role": "textbox",
+        "name": "Last name",
+        "value": "Văn Thử"
+      },
+      {
+        "text": "Company"
+      },
+      {
+        "role": "textbox",
+        "name": "Company"
+      },
+      {
+        "text": "Address line 1"
+      }
+    ],
+    "endWaitMs": 13675,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "2b483fc49e5e740989e492050e28e6fb856764a2ed52d31c600d470a05baba44",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "2ce612fe684f904f96ec07f53bc449688a65d26e28e9999fd2a1cec1cbd6fc2d",
+      "agentContextDigest": "235c22cafecee64e40527527a5323a53e23fcc3bd4f4deb7cfcfc7cc6261bc9e"
+    }
+  }
+}
