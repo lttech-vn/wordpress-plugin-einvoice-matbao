@@ -42,6 +42,8 @@ final class OrderBuyerRequestBox {
 
 	private const ERRORS_TTL = 300;
 
+	private const SCRIPT_HANDLE = 'einvoice-matbao-admin-order';
+
 	private const CAPABILITY = 'edit_shop_orders';
 
 	/** Posted block fields holding values a failure report must mask. */
@@ -54,6 +56,24 @@ final class OrderBuyerRequestBox {
 		add_action( 'woocommerce_admin_order_data_after_billing_address', array( self::class, 'render' ) );
 		add_action( 'woocommerce_process_shop_order_meta', array( self::class, 'save' ), 45 );
 		add_action( 'admin_notices', array( self::class, 'print_notice' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue_script' ) );
+	}
+
+	/**
+	 * Loads the field toggle on the order edit screen only. Without it every field stays visible.
+	 */
+	public static function enqueue_script(): void {
+		HookGuard::run(
+			'admin_enqueue_scripts',
+			static function (): void {
+				$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+				if ( null === $screen || OrderUtil::get_order_admin_screen() !== $screen->id ) {
+					return;
+				}
+
+				wp_enqueue_script( self::SCRIPT_HANDLE, plugins_url( 'assets/dist/admin-order.js', EINVOICE_MATBAO_FILE ), array(), EINVOICE_MATBAO_VERSION, true );
+			}
+		);
 	}
 
 	/**
@@ -138,7 +158,7 @@ final class OrderBuyerRequestBox {
 					<?php esc_html_e( 'Yêu cầu xuất hóa đơn', 'einvoice-matbao' ); ?>
 				</label>
 			</p>
-			<fieldset class="form-field form-field-wide">
+			<fieldset class="form-field form-field-wide" data-einv-fields>
 				<legend><?php esc_html_e( 'Xuất hóa đơn cho', 'einvoice-matbao' ); ?></legend>
 				<label>
 					<input type="radio" name="einv_buyer_type" value="<?php echo esc_attr( BuyerType::INDIVIDUAL ); ?>"<?php checked( BuyerType::INDIVIDUAL, $type ); ?><?php disabled( ! $person_selectable ); ?> />

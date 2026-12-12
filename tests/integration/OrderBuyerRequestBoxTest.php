@@ -756,4 +756,22 @@ final class OrderBuyerRequestBoxTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( array(), $this->attention->codes );
 		$this->assertStringNotContainsString( 'thông tin xuất hóa đơn', $this->notes_text( $order ) );
 	}
+
+	public function test_script_enqueued_only_on_order_screen(): void {
+		set_current_screen( 'dashboard' ); // OrderUtil requires an admin request.
+		do_action( 'admin_enqueue_scripts' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core hook.
+		$this->assertFalse( wp_script_is( 'einvoice-matbao-admin-order', 'enqueued' ) );
+
+		set_current_screen( OrderUtil::get_order_admin_screen() );
+		do_action( 'admin_enqueue_scripts' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- core hook.
+		$this->assertTrue( wp_script_is( 'einvoice-matbao-admin-order', 'enqueued' ) );
+	}
+
+	public function test_toggled_parts_are_not_hidden_by_the_server(): void {
+		$this->login_as( 'shop_manager' );
+		$html = $this->render( $this->order_with( $this->business() ) );
+
+		$this->assertSame( 0, $this->xpath( $html )->query( '//*[@hidden]' )->length );
+		$this->assertSame( 1, $this->xpath( $html )->query( '//*[@data-einv-fields]' )->length );
+	}
 }
