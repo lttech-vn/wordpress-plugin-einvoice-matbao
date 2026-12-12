@@ -2,8 +2,8 @@
 
 Blocked by: none
 
-- [ ] 1.1 Đổi điều kiện quyền trong `OrderChangeWatcher::recapture_buyer` từ `manage_options` sang `edit_shop_orders`, cập nhật docblock
-- [ ] 1.2 Sửa `tests/integration/PostDraftOrderChangeTest.php`: test Shop Manager sửa billing trước khi gửi làm lần gửi dùng giá trị mới; thêm test người dùng `customer` sửa thì snapshot giữ nguyên
+- [x] 1.1 Đổi điều kiện quyền trong `OrderChangeWatcher::recapture_buyer` từ `manage_options` sang `edit_shop_orders`, cập nhật docblock
+- [x] 1.2 Sửa `tests/integration/PostDraftOrderChangeTest.php`: test Shop Manager sửa billing trước khi gửi làm lần gửi dùng giá trị mới; thêm test người dùng `customer` sửa thì snapshot giữ nguyên
 
 ## 2. Buyer request edit logic
 
