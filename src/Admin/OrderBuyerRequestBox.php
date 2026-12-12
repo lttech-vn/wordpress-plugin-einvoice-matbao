@@ -219,12 +219,20 @@ final class OrderBuyerRequestBox {
 
 		$store  = new BuyerRequestStore();
 		$result = BuyerRequestEdit::apply( $store->load( $order ), self::posted_form(), $order, new Encryption() );
-		match ( $result->outcome ) {
-			BuyerEditResult::SAVED   => self::store( $order, $result, static fn() => $store->save( $order, (array) $result->request ) ),
-			BuyerEditResult::CLEARED => self::store( $order, $result, static fn() => $store->clear( $order ) ),
-			BuyerEditResult::INVALID => set_transient( self::errors_key( $order_id ), $result->error_keys, self::ERRORS_TTL ),
-			default                  => null,
-		};
+		switch ( $result->outcome ) {
+			case BuyerEditResult::SAVED:
+				$request = $result->request;
+				if ( null !== $request ) {
+					self::store( $order, $result, static fn() => $store->save( $order, $request ) );
+				}
+				break;
+			case BuyerEditResult::CLEARED:
+				self::store( $order, $result, static fn() => $store->clear( $order ) );
+				break;
+			case BuyerEditResult::INVALID:
+				set_transient( self::errors_key( $order_id ), $result->error_keys, self::ERRORS_TTL );
+				break;
+		}
 	}
 
 	/**
