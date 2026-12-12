@@ -276,12 +276,22 @@ Một số trường hợp cần xác nhận thêm:
 
 | Thời điểm | Plugin làm gì |
 |---|---|
-| **Trước khi có nháp**, Administrator sửa thông tin người mua | Chụp lại thông tin người mua (nếu hợp lệ) |
+| **Trước khi có nháp**, Shop Manager hoặc Administrator sửa thông tin người mua | Chụp lại thông tin người mua (nếu hợp lệ) |
 | **Trước khi gửi**, đơn rời *Hoàn thành*, bị hủy hoặc hoàn tiền toàn phần | Dừng, không tạo nháp |
 | **Trước khi gửi**, hoàn tiền một phần | Dừng và cảnh báo |
 | **Sau khi có nháp**, đổi số tiền, người mua hoặc hoàn tiền | Chỉ cảnh báo (*Số tiền đơn hàng đổi sau khi có nháp*, *Người mua đổi sau khi có nháp*, *Đơn hàng hoàn tiền sau khi có nháp*) |
 
 **Plugin không bao giờ sửa, hủy hay tạo lại nháp đã có.** Kế toán tự điều chỉnh hoặc hủy trên Mắt Bão. Sửa dữ liệu trực tiếp trong cơ sở dữ liệu (không qua WooCommerce) thì plugin không phát hiện được.
+
+## Sửa yêu cầu xuất hóa đơn trên đơn hàng
+
+Shop Manager và Administrator sửa được yêu cầu xuất hóa đơn ngay trên đơn: ở cột **Billing**, bấm biểu tượng bút chì (Sửa), chỉnh rồi bấm **Cập nhật** của đơn.
+
+- Tick **Yêu cầu xuất hóa đơn**, chọn Cá nhân hoặc Doanh nghiệp, nhập tên, mã số thuế hoặc số CCCD. **Bỏ tick** để người mua thành vãng lai.
+- **Số CCCD** đã lưu chỉ hiện dạng che (`********1234`); để trống là giữ nguyên.
+- Dữ liệu sai không được lưu: sau khi lưu, đầu trang hiện "Chưa lưu thông tin xuất hóa đơn" kèm lỗi, yêu cầu cũ giữ nguyên.
+
+Chi tiết xem mục *Nhân viên sửa thông tin xuất hóa đơn* trong [README](../README.md).
 
 ## Cảnh báo
 
