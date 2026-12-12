@@ -76,6 +76,9 @@ describe("settings page", { serial: false, agent: "admin" }, () => {
 	});
 
 	test("connection check reports an unreachable Mat Bao", async ({ screen }) => {
+		// The on-load template list also logs in; let it finish so the scripted 503s reach the check
+		// alone and the templates card does not show a second "Lỗi" alert.
+		await expect(screen.getByLabel("Mẫu số / ký hiệu")).toBeVisible();
 		await script("login", [{ http: 503 }, { http: 503 }]);
 		await screen.getByRole("button", "Kiểm tra kết nối").tap();
 		await expect(errorNotice(screen)).toContainText("Mắt Bão trả về lỗi.");
