@@ -24,10 +24,10 @@ use WC_Order;
  * any refund, or the queue refusing the action) it records a warning, fires the needs-attention hook
  * once and adds a note without personal data; the draft is never cancelled or created again, and an
  * accountant handles it by hand.
- * Before the draft exists and while no earlier attempt may have reached Mat Bao, an
- * buyer edit by a user who can edit orders captures the snapshot again (validated first). Once an attempt may
- * have reached Mat Bao the run can adopt a draft that carries the old buyer, so the snapshot is
- * kept; the change is warned about as soon as the draft exists.
+ * Before the draft exists and while no earlier attempt may have reached Mat Bao, a buyer edit by a
+ * user who can edit orders captures the snapshot again (validated first). Once an attempt may have
+ * reached Mat Bao the run can adopt a draft that carries the old buyer, so the snapshot is kept; the
+ * change is warned about as soon as the draft exists.
  *
  * Saves only queue the order; the comparison runs once per request at `shutdown` (flush()), so
  * several saves of one request give one warning. The state is replaced with a compare-and-swap,
@@ -220,8 +220,9 @@ final class OrderChangeWatcher {
 
 	/**
 	 * Before the draft exists: a buyer edit by a user who can edit orders captures the snapshot
-	 * again when no earlier attempt may have reached Mat Bao. A buyer that no longer validates keeps the old
-	 * snapshot, stops the pending send and alerts. Any other change only moves the remembered state.
+	 * again when no earlier attempt may have reached Mat Bao. A buyer that no longer validates keeps
+	 * the old snapshot, stops the pending send and alerts. Any other change only moves the remembered
+	 * state.
 	 *
 	 * @param InvoiceRepository $repository Storage.
 	 * @param InvoiceRecord     $invoice    Invoice with the state as read.
