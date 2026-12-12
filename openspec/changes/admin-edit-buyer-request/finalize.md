@@ -10,8 +10,8 @@
 
 - **Branch**: `feat/admin-edit-buyer-request`
 - **Base branch**: `main`
-- **Final state**: `pr-updated` (nhánh được push; trước đó chưa có PR, xem PR URL)
-- **PR URL**: `N/A` (cập nhật sau bước tạo PR nếu có)
+- **Final state**: `pr-updated` (nhánh được push; PR tạo ở bước 11 vì trước đó chưa có)
+- **PR URL**: `https://github.com/lttech-vn/wordpress-plugin-einvoice-matbao/pull/76`
 
 ---
 
@@ -26,7 +26,7 @@ Lệch so với instruction: nhánh feature được checkout trong worktree Wor
 
 ## PR comment
 
-- **PR comment status**: `skipped (no PR)` (cập nhật nếu PR được tạo)
+- **PR comment status**: `posted`
 
 ---
 
