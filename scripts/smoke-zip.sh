@@ -48,7 +48,7 @@ wpx mkdir -p /var/www/html/wp-content/mu-plugins
 wp plugin install /tmp/plugin.zip --activate
 
 dir=/var/www/html/wp-content/plugins/einvoice-matbao
-for f in einvoice-matbao.php uninstall.php LICENSE vendor/autoload.php assets/dist/admin.css assets/dist/htmx.min.js assets/dist/checkout.js assets/dist/checkout-blocks.js assets/blocks/invoice-request/block.json; do
+for f in einvoice-matbao.php uninstall.php LICENSE vendor/autoload.php assets/dist/admin.css assets/dist/htmx.min.js assets/dist/checkout.js assets/dist/admin-order.js assets/dist/checkout-blocks.js assets/blocks/invoice-request/block.json; do
 	wpx test -s "$dir/$f" || { echo "Missing in installed plugin: $f" >&2; exit 1; }
 done
 for d in tests docs docker scripts node_modules assets/src; do

@@ -24,7 +24,7 @@ mkdir -p "$pkg"
 # 1. Front-end bundles.
 bun install --frozen-lockfile
 bun run build
-for f in admin.css htmx.min.js checkout.js checkout-blocks.js checkout-blocks-editor.js; do
+for f in admin.css htmx.min.js checkout.js admin-order.js checkout-blocks.js checkout-blocks-editor.js; do
 	test -s "assets/dist/$f" || { echo "Missing assets/dist/$f after build." >&2; exit 1; }
 done
 

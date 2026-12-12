@@ -38,6 +38,15 @@
 		</properties>
 	</rule>
 
+	<!-- WooCommerce capabilities are registered at runtime, unknown to the sniff. -->
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="edit_shop_orders"/>
+			</property>
+		</properties>
+	</rule>
+
 	<!-- Test methods are documented by their names. -->
 	<rule ref="Squiz.Commenting.FunctionComment.Missing">
 		<exclude-pattern>tests/*</exclude-pattern>

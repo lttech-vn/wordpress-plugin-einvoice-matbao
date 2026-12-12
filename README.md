@@ -39,6 +39,18 @@ PHP 8.2+, WordPress 6.6+, WooCommerce 9.8+, tiền tệ cửa hàng là VND, WP-
 
 Chi tiết từng bước, quy trình hằng ngày và xử lý lỗi: **[Hướng dẫn sử dụng](docs/huong-dan-su-dung.md)**.
 
+## Nhân viên sửa thông tin xuất hóa đơn
+
+Tài khoản được sửa đơn (Quản trị viên, Shop Manager) tạo, sửa hoặc bỏ yêu cầu xuất hóa đơn ngay trên màn hình đơn:
+
+1. Ở cột **Billing**, bấm biểu tượng bút chì (Sửa).
+2. Dưới địa chỉ billing: tick **Yêu cầu xuất hóa đơn**, chọn **Cá nhân** hoặc **Doanh nghiệp**, nhập **Tên doanh nghiệp**, **Mã số thuế** hoặc **Số CCCD**. Bỏ tick để bỏ yêu cầu.
+3. Bấm **Cập nhật** (Update) của đơn. Đơn có ghi chú nội bộ nêu ai đã đổi gì.
+
+- CCCD đã lưu chỉ hiện dạng che (`********1234`); để trống ô **Số CCCD** là giữ nguyên.
+- Dữ liệu sai không được lưu: sau khi lưu, đầu trang hiện thông báo "Chưa lưu thông tin xuất hóa đơn:" kèm lỗi, yêu cầu cũ giữ nguyên.
+- Sửa trước khi đơn hoàn thành thì hóa đơn nháp dùng thông tin mới; sửa sau khi đã có nháp thì xử lý như mọi thay đổi người mua (cảnh báo, hoặc ghi đè nháp nếu bật công tắc).
+
 ## Tài liệu
 
 | Tài liệu | Dành cho |

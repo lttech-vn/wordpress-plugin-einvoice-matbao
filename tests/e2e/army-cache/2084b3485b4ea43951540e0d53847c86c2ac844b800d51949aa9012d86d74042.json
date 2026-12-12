@@ -1,0 +1,146 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-12T09:41:31.199Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "check",
+        "summary": "check checkbox \"Yêu cầu xuất hóa đơn\" in \"Thông tin xuất hóa đơn\"",
+        "target": {
+          "role": "checkbox",
+          "name": "Yêu cầu xuất hóa đơn",
+          "within": "Thông tin xuất hóa đơn"
+        },
+        "checked": true
+      },
+      {
+        "name": "check",
+        "summary": "check radio \"Doanh nghiệp\" in \"Xuất hóa đơn cho\"",
+        "target": {
+          "role": "radio",
+          "name": "Doanh nghiệp",
+          "within": "Xuất hóa đơn cho"
+        },
+        "checked": true
+      },
+      {
+        "name": "type",
+        "summary": "type \"Công ty E2E\" into textbox \"Tên doanh nghiệp\" in \"Xuất hóa đơn cho\"",
+        "target": {
+          "role": "textbox",
+          "name": "Tên doanh nghiệp",
+          "within": "Xuất hóa đơn cho"
+        },
+        "value": "Công ty E2E"
+      },
+      {
+        "name": "type",
+        "summary": "type \"12\" into textbox \"Mã số thuế\" in \"Xuất hóa đơn cho\"",
+        "target": {
+          "role": "textbox",
+          "name": "Mã số thuế",
+          "within": "Xuất hóa đơn cho"
+        },
+        "value": "12"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Update\" in \"Move to trash\"",
+        "target": {
+          "role": "button",
+          "name": "Update",
+          "within": "Move to trash"
+        }
+      }
+    ],
+    "executor": {
+      "name": "e2e-default-agent",
+      "version": "2"
+    },
+    "recordedFor": {
+      "testId": "army/order-buyer-request.army.ts::staff%20edit%20the%20invoice%20request%20on%20the%20order%20screen::an%20invalid%20tax%20code%20is%20reported%20after%20the%20save%20and%20the%20request%20is%20not%20stored",
+      "targetId": "chromium",
+      "instructionDigest": "5cdfb9f29ba9bfdae68f4c81dbc531aeaa5af76c811923d169ca5fb3358eacf0",
+      "paramsDigest": "c3f1c52c9a760bbabc1e760ce1c9cb78250179b9cfa9bee22d5206fc94fa45d9",
+      "callIndex": 0,
+      "agent": "admin"
+    },
+    "recordedBy": {
+      "provider": "e2e-text-agent.chat",
+      "model": "gpt-6-luna"
+    },
+    "summary": "Submitted the order update and the page reloaded. The notice reports that the tax code must contain 10 or 13 digits; billing now shows that invoice export is not requested, so the invalid request was not stored.",
+    "startPath": "/wp-admin/admin.php?page=wc-orders&action=edit&id=24",
+    "endPath": "/wp-admin/admin.php?page=wc-orders&action=edit&id=24",
+    "endAnchors": [
+      {
+        "text": "Chưa lưu thông tin xuất hóa đơn:"
+      },
+      {
+        "text": "Order updated."
+      },
+      {
+        "text": "Dismiss this notice."
+      },
+      {
+        "text": "Nguyễn Văn Thử 3 Đường Thử Nghiệm Hồ Chí Minh"
+      },
+      {
+        "text": "Email address:"
+      },
+      {
+        "role": "link",
+        "name": "e2e-buyer@example.invalid"
+      },
+      {
+        "text": "Phone:"
+      },
+      {
+        "text": "Yêu cầu xuất hóa đơn:"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Load billing address"
+      },
+      {
+        "text": "First name"
+      },
+      {
+        "role": "textbox",
+        "name": "First name",
+        "value": "Nguyễn"
+      },
+      {
+        "text": "Last name"
+      },
+      {
+        "role": "textbox",
+        "name": "Last name",
+        "value": "Văn Thử"
+      },
+      {
+        "text": "Company"
+      },
+      {
+        "role": "textbox",
+        "name": "Company"
+      },
+      {
+        "text": "Address line 1"
+      }
+    ],
+    "endWaitMs": 13488,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "2b483fc49e5e740989e492050e28e6fb856764a2ed52d31c600d470a05baba44",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "2ce612fe684f904f96ec07f53bc449688a65d26e28e9999fd2a1cec1cbd6fc2d",
+      "agentContextDigest": "235c22cafecee64e40527527a5323a53e23fcc3bd4f4deb7cfcfc7cc6261bc9e"
+    }
+  }
+}

@@ -14,6 +14,7 @@ Agent (`agent.act`) thực hiện các luồng người dùng; mọi bước age
 | `invoices.army.ts` | 1, 3, 20-26: danh sách, bộ lọc, tìm kiếm, chi tiết (có URL riêng, nút Back), kiểm tra trạng thái Mắt Bão (đã cấp mã, lỗi ký; fake `/__control/seed`), liên kết đơn ↔ hóa đơn, gửi lại, tổng quan | mở chi tiết hóa đơn |
 | `failures.army.ts` | 4-7, 8, 10, 12, 38-40: chặn nháp, dòng phí (7), 503/mất phản hồi/305/số lần retry và khoảng chờ/hết retry | mở chi tiết hóa đơn |
 | `order-changes.army.ts` | 11, 12, 27: cảnh báo sau khi có nháp (công tắc tắt), hành vi snapshot; công tắc tự cập nhật bật → nháp được ghi đè và có ghi chú; nút "Cập nhật nháp"; hóa đơn đã cấp mã thì không ghi đè (`order_changed_after_issue`) | không (chính xác; xem trên) |
+| `order-buyer-request.army.ts` | Nhân viên sửa yêu cầu xuất hóa đơn (change `admin-edit-buyer-request`): Shop Manager tạo yêu cầu doanh nghiệp trong cột Billing, sửa MST, hoàn thành → hóa đơn mang MST mới; MST sai → thông báo lỗi; CCCD chỉ hiện mask; lưu đơn vãng lai sau khi mở trình sửa billing | điền và lưu khối xuất hóa đơn (mở trình sửa địa chỉ và lưu không đổi là bước chính xác) |
 | `units-permissions.army.ts` | 32, 34: đơn vị tính (32), từ chối user không phải admin | sửa đơn vị tính sản phẩm |
 
 Không phủ ở đây: cảnh báo Lark, xuất/xóa dữ liệu cá nhân, uninstall và trường hợp thiếu WooCommerce (PHPUnit phủ các phần này). Đơn dùng HPOS (`setup-site.sh` ghim); màn hình đơn legacy do PHPUnit phủ.

@@ -111,7 +111,7 @@ final class ClassicCheckout {
 				</fieldset>
 				<?php
 				self::text_field( 'einv_business_name', __( 'Tên doanh nghiệp', 'einvoice-matbao' ), BuyerRules::MAX_BUSINESS_NAME, 'business' );
-				self::text_field( 'einv_tax_code', __( 'Mã số thuế', 'einvoice-matbao' ), 14, 'business' );
+				self::text_field( 'einv_tax_code', __( 'Mã số thuế', 'einvoice-matbao' ), BuyerRules::MAX_TAX_CODE, 'business' );
 				self::text_field( 'einv_id_number', __( 'Số CCCD', 'einvoice-matbao' ), 12, 'individual', false );
 				?>
 			</div>

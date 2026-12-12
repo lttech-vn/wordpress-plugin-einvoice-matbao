@@ -577,13 +577,30 @@ final class PostDraftOrderChangeTest extends InvoiceWorkflowTestCase {
 		$this->assertSame( '0900000001', ( new BuyerSnapshotter() )->load( $this->fresh( $order ) )?->fields['NMua_SDThoai'] );
 	}
 
-	public function test_only_an_administrator_edit_captures_the_snapshot_again(): void {
+	public function test_a_shop_manager_edit_captures_the_snapshot_again(): void {
 		$this->configure_matbao();
 		$this->fake_create_invoice_ok();
 		$order = $this->individual_order();
 		$order->update_status( 'completed' );
 
 		$this->login_as( 'shop_manager' );
+		$order = $this->fresh( $order );
+		$order->set_billing_phone( '0900000002' );
+		$order->save();
+		OrderChangeWatcher::flush();
+		$this->run_queued_draft_actions();
+
+		$this->assertSame( '0900000002', $this->sent_invoices()[0]['NMua_SDThoai'] );
+		$this->assertSame( array(), $this->attention->codes );
+	}
+
+	public function test_an_edit_without_order_permission_keeps_the_snapshot(): void {
+		$this->configure_matbao();
+		$this->fake_create_invoice_ok();
+		$order = $this->individual_order();
+		$order->update_status( 'completed' );
+
+		$this->login_as( 'customer' );
 		$order = $this->fresh( $order );
 		$order->set_billing_phone( '0900000002' );
 		$order->save();
